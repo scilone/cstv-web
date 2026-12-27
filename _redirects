@@ -1,0 +1,5 @@
+/v1/auth/otp/*  https://api.vpn-cstv.com/v1/auth/otp/:splat  200
+/v1/me  https://api.vpn-cstv.com/v1/me  200
+/v1/account/iptv-credentials  https://api.vpn-cstv.com/v1/account/iptv-credentials  200
+/v1/account/crypto-v2/*  https://api.vpn-cstv.com/v1/account/crypto-v2/:splat  200
+/v1/profiles/*  https://api.vpn-cstv.com/v1/profiles/:splat  200

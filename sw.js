@@ -9,7 +9,8 @@ self.addEventListener('install', e => e.waitUntil((async () => {
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url), root = new URL('./', self.registration.scope);
-  if (e.request.method !== 'GET' || !url.href.startsWith(root.href)) return;
+  // L'API du compte n'est jamais mise en cache : elle porte la session et des données privées.
+  if (e.request.method !== 'GET' || !url.href.startsWith(root.href) || url.pathname.startsWith('/v1/')) return;
   const asset = url.pathname.includes('/assets/') || url.pathname.includes('/fonts/');
   e.respondWith((async () => {
     const cache = await caches.open(CACHE), hit = await cache.match(e.request, {ignoreSearch: true});
