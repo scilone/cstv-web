@@ -1,7 +1,7 @@
 // Relais du catalogue seul : listes, fiches et programmes en JSON. Jamais de vidéo, rien n'est gardé ni journalisé.
 // Les identifiants arrivent dans le corps de la requête, pas dans l'adresse, pour ne pas finir dans un journal d'accès.
 const LISTS = ['', 'get_live_categories', 'get_live_streams', 'get_vod_categories', 'get_vod_streams', 'get_series_categories', 'get_series'];
-const DETAILS = {get_series_info: 'series_id', get_vod_info: 'vod_id', get_short_epg: 'stream_id'};
+const DETAILS = {get_series_info: 'series_id', get_vod_info: 'vod_id', get_short_epg: 'stream_id', get_simple_data_table: 'stream_id'};
 const MAX = 80e6;
 
 const answer = (status, error, extra = {}) => new Response(JSON.stringify({error, ...extra}), {status, headers: HEADERS});
