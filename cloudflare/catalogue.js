@@ -1,7 +1,8 @@
 // Fiches enrichies pour la page HTTP. Elle ne reçoit jamais la session CSTV : la page HTTPS lui remet un laissez-passer,
 // la session chiffrée par une clé que seul ce serveur détient, valable pour les seules routes ci-dessous (aucun favori,
 // aucun identifiant IPTV, aucun réglage du compte).
-const API = 'https://api.vpn-cstv.com', PAGE = 'http://cstv.web.en.mode.test.185.199.108.153.nip.io', LIFE = 45 * 864e5;
+export const PAGE = 'http://cstv.web.en.mode.test.185.199.108.153.nip.io';
+const API = 'https://api.vpn-cstv.com', LIFE = 45 * 864e5;
 const ALLOWED = [
   ['GET', /^\/v1\/catalog\/(trending|popular)$/], ['POST', /^\/v1\/catalog\/(matches\/batch|items\/batch|intro-identities)$/],
   ['GET', /^\/v1\/catalog\/items\/[\w:-]{3,60}(\/(recommendations|videos|credits|continuity|intros|end-credits|seasons\/\d{1,4}))?$/], ['POST', /^\/v1\/catalog\/items\/[\w-]{36}\/seasons\/\d{1,4}\/summary$/],

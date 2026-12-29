@@ -1,6 +1,7 @@
-// Page sécurisée sur Cloudflare : sert les fichiers, relaie le compte CSTV vers son serveur, et reprend les deux relais
-// déjà écrits (catalogue du fournisseur, fiches enrichies). Rien n'est gardé ni journalisé, sauf la clé des laissez-passer.
+// Page sécurisée sur Cloudflare : sert les fichiers, relaie le compte CSTV vers son serveur, et reprend les relais
+// déjà écrits (catalogue du fournisseur, fiches enrichies, logos). Rien n'est gardé ni journalisé, sauf la clé des laissez-passer.
 import {handle as catalogue} from './catalogue.js';
+import logo from './logo.js';
 import relais from './relais.js';
 const API = 'https://api.vpn-cstv.com';
 // Les seules adresses du serveur utiles à la page ; le reste n'est pas relayé.
@@ -39,6 +40,8 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname, ip = request.headers.get('cf-connecting-ip') ?? '';
     if (path.startsWith('/v1/')) return account(request);
+    // Les logos ont leur propre limite : une longue liste ne doit pas bloquer les fiches.
+    if (path === '/logo') return env.LIMITE && !(await env.LIMITE.limit({key: 'logo:' + ip})).success ? no(429, 'TROP') : logo(request);
     const own = path === '/relais' || path === '/passe' || path.startsWith('/catalogue/');
     if (!own) return env.ASSETS.fetch(request);
     if (env.LIMITE && !(await env.LIMITE.limit({key: ip})).success) return no(429, 'TROP');
