@@ -1,0 +1,10 @@
+.git
+.wrangler
+node_modules
+cloudflare
+netlify
+netlify.toml
+wrangler.jsonc
+CNAME
+.nojekyll
+.assetsignore
