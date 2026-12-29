@@ -3,10 +3,8 @@
 /v1/account/iptv-credentials  https://api.vpn-cstv.com/v1/account/iptv-credentials  200
 /v1/account/crypto-v2/*  https://api.vpn-cstv.com/v1/account/crypto-v2/:splat  200
 /v1/account/access  https://api.vpn-cstv.com/v1/account/access  200
+/v1/account/playback-lock  https://api.vpn-cstv.com/v1/account/playback-lock  200
 /v1/account/playback-lock/*  https://api.vpn-cstv.com/v1/account/playback-lock/:splat  200
 /v1/catalog/*  https://api.vpn-cstv.com/v1/catalog/:splat  200
-/v1/parental/verify  https://api.vpn-cstv.com/v1/account/access  https://api.vpn-cstv.com/v1/account/access  200
-/v1/account/playback-lock/*  https://api.vpn-cstv.com/v1/account/playback-lock/:splat  200
-/v1/catalog/*  https://api.vpn-cstv.com/v1/catalog/:splat  200
-/v1/parental/verify  200
+/v1/parental/verify  https://api.vpn-cstv.com/v1/parental/verify  200
 /v1/profiles/*  https://api.vpn-cstv.com/v1/profiles/:splat  200
