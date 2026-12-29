@@ -1,7 +1,7 @@
 // Page sécurisée sur Cloudflare : sert les fichiers, relaie le compte CSTV vers son serveur, et reprend les deux relais
 // déjà écrits (catalogue du fournisseur, fiches enrichies). Rien n'est gardé ni journalisé, sauf la clé des laissez-passer.
-import {handle as catalogue} from '../netlify/edge-functions/catalogue.js';
-import relais from '../netlify/edge-functions/relais.js';
+import {handle as catalogue} from './catalogue.js';
+import relais from './relais.js';
 const API = 'https://api.vpn-cstv.com';
 // Les seules adresses du serveur utiles à la page ; le reste n'est pas relayé.
 const ROUTES = /^\/v1\/(me|account\/(iptv-credentials|access|playback-lock(\/.*)?|crypto-v2\/.*)|auth\/otp\/.+|catalog\/.+|parental\/(mutations|verify)|profiles(\/.*)?)$/;

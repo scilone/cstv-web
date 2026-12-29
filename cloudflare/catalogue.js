@@ -20,20 +20,10 @@ export async function open(raw, pass, now = Date.now()) {
   try { const b = unb64(pass), t = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: b.slice(0, 12)}, await aes(raw), b.slice(12)))); return t.exp > now ? t : null; } catch { return null; }
 }
 
-/** Clé créée au premier besoin, gardée par Netlify, jamais publiée. */
-let kept = null;
-async function key() {
-  if (kept) return kept;
-  const {getStore} = await import('https://esm.sh/@netlify/blobs@10.0.8'), store = getStore({name: 'cstv-web', consistency: 'strong'});
-  let t = await store.get('laissez-passer');
-  if (!t) { await store.set('laissez-passer', b64(crypto.getRandomValues(new Uint8Array(32))), {onlyIfNew: true}); t = await store.get('laissez-passer'); }
-  return kept = unb64(t);
-}
-
 const CORS = {'access-control-allow-origin': PAGE, vary: 'origin', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff'};
 const no = (status, code) => new Response(JSON.stringify({error: {code}}), {status, headers: {...CORS, 'content-type': 'application/json'}});
 
-export async function handle(request, getKey = key) {
+export async function handle(request, getKey) {
   const u = new URL(request.url), origin = request.headers.get('origin');
   if (u.pathname === '/passe') {
     const token = request.headers.get('authorization')?.match(/^Bearer ([\w.-]{20,2000})$/)?.[1];
@@ -56,5 +46,3 @@ export async function handle(request, getKey = key) {
     return new Response([204, 304].includes(r.status) ? null : r.body, {status: r.status, headers: out});
   } catch { return no(504, 'INJOIGNABLE'); }
 }
-export default request => handle(request);
-export const config = {path: ['/passe', '/catalogue/*'], rateLimit: {windowLimit: 240, windowSize: 60, aggregateBy: ['ip', 'domain']}};

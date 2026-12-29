@@ -2,9 +2,8 @@
 .wrangler
 node_modules
 cloudflare
-netlify
-netlify.toml
 wrangler.jsonc
 CNAME
+README.md
 .nojekyll
 .assetsignore

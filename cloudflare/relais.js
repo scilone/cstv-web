@@ -61,4 +61,3 @@ export default async function relais(request) {
     cancel: () => reader.cancel(),
   }), {headers: HEADERS});
 }
-export const config = {path: '/relais', rateLimit: {windowLimit: 300, windowSize: 60, aggregateBy: ['ip', 'domain']}};
