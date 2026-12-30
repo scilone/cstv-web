@@ -585,7 +585,7 @@ Object.assign(CW, { SCENES, portraitName, evidence, cardModel, batiment, fmt: { 
 /* Wrapped greffé dans CSTV Web : stockage à part (« cstv-bxx-web »), suivi facultatif des séances, page, ligne de Mon espace, carte d'accueil, récit plein écran.
    L'app n'est que lue. Rien n'est écrit dans « cstv-alpha », rien n'est envoyé. */
 {
-const { SCENES, C, esc, MIN } = CW, BASE = 'cstv-bxx-web', PAGE = 'wrapped', TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris', A = {};
+const { SCENES, C, esc, MIN } = CW, BASE = 'cstv-bxxu617b8rr-web', PAGE = 'wrapped', TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris', A = {};
 let api, tic, prets = false; const dit = t => api.toast(t);
 
 /* ---------- Stockage ---------- */
@@ -761,7 +761,7 @@ function ecrans() {
             h(Interrupteur, { title: 'Afficher sur l’accueil', modelValue: r.accueil, 'onUpdate:modelValue': v => regler({ accueil: v }) }),
             h('button', { class: 'set', disabled: !b, onClick: () => calculs(b) }, [h('span', { class: 'grow' }, h('b', 'Comment c’est calculé ?')), h(chevron, { size: 24 })]),
             r.depuis ? h('button', { class: 'set red', onClick: () => { sur.value = true; } }, h('span', { class: 'grow' }, [h('b', 'Effacer mes séances'), h('small', b ? `${CW.fmt.pl(b.seances, 'séance')}, ${dur(b.total)} mesurées en ${b.year}` : '')])) : null]),
-          h('p', { class: 'dim small' }, 'Essai BXX. Cette page lit l’historique du profil sans le modifier.'),
+          h('p', { class: 'dim small' }, 'Essai BXXU617B8RR. Cette page lit l’historique du profil sans le modifier.'),
           sur.value ? h(Feuille, { title: 'Effacer mes séances ?', center: true, onClose: () => { sur.value = false; } }, { default: () => 'Le temps mesuré de ce profil disparaît de cet appareil et le suivi s’arrête. Votre historique CSTV ne change pas.', actions: () => [h('button', { class: 'btn', onClick: () => { sur.value = false; } }, 'Annuler'), h('button', { class: 'btn danger', onClick: async () => { sur.value = false; const p = api.pid.value; await effacer(x => x !== p); suivre(); dit('Séances effacées.'); } }, 'Effacer')] }) : null]); };
     },
   };
