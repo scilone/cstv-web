@@ -1,0 +1,30 @@
+/* Écran « Gestion des catégories » de l'essai B07, avec les couleurs et formes de l'app. */
+.b07{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start}
+.b07>.bartitle{margin-bottom:-8px}
+.b7-p{color:var(--dim);font-size:13px;line-height:19px}.b7-p b{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.b7-tabs{display:flex;gap:10px}.b7-tabs .opt{flex:1;font-size:13px}
+.b7-mini{position:sticky;top:0;z-index:4;margin-inline:calc(var(--gut)*-1);padding:calc(var(--top) + 8px) 0 10px;background:linear-gradient(#0b0b12 82%,#0b0b1200)}
+.b7-mini>b{display:block;padding:0 var(--gut) 6px;color:var(--dim);font-size:12px;font-weight:600}
+.b7-mini>div{display:flex;gap:8px;overflow:auto hidden;scrollbar-width:none;padding:0 var(--gut)}.b7-mini>div::-webkit-scrollbar{display:none}
+.b7-mini span{flex:none;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 10px;border-radius:8px;background:var(--s3);font-size:13px;font-weight:600;line-height:18px}
+.b7-mini span.mine{background:var(--tonal);color:var(--on-tonal)}.b7-mini i{margin-right:6px;color:var(--dim);font-size:11px;font-style:normal}
+.b7-tools{display:grid;grid-template-columns:52px 52px 1fr;gap:8px}.b7-tools .btn{padding-inline:8px}.b7-tools .btn:disabled{opacity:.4}
+.b7-find{width:100%;min-height:48px;padding:0 14px;border:0;border-radius:8px;background:var(--s4);color:var(--ink);font:500 16px Hanken}.b7-find[hidden]{display:none}
+.b7-rows{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin:0;padding:0;list-style:none;position:relative}
+.b7-row{display:flex;align-items:center;gap:2px;min-height:60px;padding-right:4px;border-radius:8px;background:var(--s3)}
+.b7-grip{flex:none;border-radius:8px;display:grid;place-items:center;align-content:center;gap:2px;width:48px;align-self:stretch;min-height:60px;color:var(--dim);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.b7-grip i{font:600 11px/12px Hanken}.b7-grip:disabled{cursor:default}.b7-grip:disabled svg{opacity:.25}
+.b7-name{flex:1;min-height:60px;padding:8px 4px;text-align:left}.b7-name b{display:block;font-size:15px;font-weight:600;line-height:20px;overflow-wrap:anywhere}
+.b7-name small{display:block;color:var(--dim);font-size:12px;line-height:16px;overflow-wrap:anywhere}.b7-name em{padding:1px 6px;border-radius:5px;background:var(--tonal);color:var(--on-tonal);font:600 11px/16px Hanken}
+.b7-row.off .b7-name b,.b7-row.off .icon{color:var(--dim)}
+.moving .b7-row{transition:transform .16s}.moving .b7-row.fly{transition:none;position:relative;z-index:3;background:var(--s4);box-shadow:0 12px 30px #000a,0 0 0 1px var(--accent)}.moving{user-select:none;-webkit-user-select:none}
+.b7-news:empty{display:none}.b7-news small{display:block;color:var(--dim);font-size:12px;line-height:17px;font-weight:400}.b7-news p{color:var(--ink);font-size:14px;line-height:19px;overflow-wrap:anywhere}
+.b7-head{display:flex;align-items:center;gap:8px}.b7-head :is(h2,h3){flex:1;overflow-wrap:anywhere}.b7-head .icon{margin:-8px -8px -8px 0}
+.b7-ask{display:grid;gap:10px;padding:12px;border-radius:8px;background:var(--s2)}.b7-cand{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.b7-cand>span{flex:1 1 170px;font-size:14px;line-height:19px;overflow-wrap:anywhere}.b7-cand>div{display:flex;gap:8px}.b7-cand .btn{min-height:44px}
+.b7-sheet{width:100%;max-width:560px;max-height:86dvh;margin:auto auto 0;padding:0;border:0;border-radius:28px 28px 0 0;background:var(--s2);color:var(--ink);overflow:auto;animation:.22s b7-up}.b7-sheet::backdrop{background:#000a}
+.b7-in{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:0 16px calc(24px + env(safe-area-inset-bottom))}.b7-in h2{font:700 20px/26px Bricolage}.b7-in h3{color:var(--dim);font:600 12px/16px Hanken;margin-top:4px}
+.b7-bar{width:32px;height:4px;margin:14px auto 0;border-radius:9px;background:#9a9aa866}.b7-in form{display:grid;gap:10px}.b7-in .chip{justify-self:start;min-height:44px;padding:8px 14px;text-align:left}
+.b7-msg{color:var(--gold);font-size:13px;line-height:18px}.b7-msg:empty{display:none}.b7-moves{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.b7-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@keyframes b7-up{0%{transform:translateY(60%)}}
+@media (min-width:900px){.b7-sheet{max-width:440px;margin:auto;border-radius:12px}.b7-bar{visibility:hidden;margin:0}.b7-moves{grid-template-columns:repeat(4,1fr)}.b7-moves .btn{padding-inline:6px;font-size:13px}}
