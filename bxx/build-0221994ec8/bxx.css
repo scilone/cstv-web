@@ -1,0 +1,43 @@
+/* CSTV Intelligence : quelques blocs, avec les couleurs et les composants de CSTV Web. */
+.bxx{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+.bxx-barre .head{margin-bottom:4px}
+.bxx-puces{align-items:center;gap:8px;margin-inline:calc(var(--gut)*-1);padding:4px var(--gut)}
+.bxx-puces .chip{flex:none;min-height:44px}
+.bxx-petit{margin-top:4px;font-size:13px}
+.bxx-petit>span{flex:none}
+.bxx-change{background:var(--s2);border-radius:16px;padding:14px;display:grid;gap:8px}
+.bxx-change h3{font-size:16px;line-height:22px;font-weight:700;margin:0}
+.bxx-change p{font-size:13px;line-height:19px;margin:0}
+.bxx-mv{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;min-height:60px;width:100%}
+.bxx-mv .poster{border-radius:6px}.bxx-mv .poster b{font-size:0}
+.bxx-mv span,.bxx-mv b,.bxx-mv small,.bxx-liste b,.bxx-liste small{display:block}
+.bxx-mv b{font-size:14px;line-height:19px}.bxx-mv small,.bxx-liste small,.bxx-raisons small{color:var(--dim);font-size:12.5px;line-height:17px}
+.bxx-mv em{font-style:normal;font-size:13px;font-weight:600;white-space:nowrap;color:var(--dim)}
+.bxx-mv em.haut{color:var(--ink)}
+.bxx-raison{font-size:14px;line-height:20px;color:#ffffffd9;margin:0}
+.bxx-fiche{display:grid;gap:10px;justify-items:start;margin:10px 0}
+.bxx-raisons,.bxx-liste{list-style:none;margin:12px 0;padding:0;display:grid;gap:10px}
+.bxx-raisons li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:15px;line-height:21px}
+.bxx-raisons i{font-style:normal;font-weight:700}.bxx-raisons .bas{color:var(--dim)}
+.bxx-actes{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 12px}
+.bxx-actes .btn{min-height:44px}
+.bxx-liste li{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.bxx-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
+.bxx-labo summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.bxx-labo summary:after{content:"Ouvrir";margin-left:auto;color:var(--dim);font-size:13px;font-weight:500}
+.bxx-labo[open] summary:after{content:"Fermer"}
+.bxx-labo h3{margin-top:20px}
+.bxx-table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}
+.bxx-table th,.bxx-table td{padding:8px 4px;text-align:center;border-bottom:1px solid var(--s3);font-variant-numeric:tabular-nums}
+.bxx-table th:first-child{text-align:left;font-weight:500}.bxx-table thead th{color:var(--dim)}
+.bxx-table button{text-align:left;min-height:32px;text-decoration:underline;text-decoration-color:var(--dim);text-underline-offset:3px}
+.bxx-table .on{font-weight:700;background:var(--s3)}
+.bxx-table .bxx-parts{text-align:left}
+.bxx-parts span{display:flex;justify-content:space-between;padding:2px 0;color:var(--dim)}.bxx-parts b{color:var(--ink)}
+.bxx-duel{display:grid;gap:14px}.bxx-duel>div{display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--s3)}
+.bxx-duel .oui{outline:2px solid var(--accent)}
+.bxx-pose{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.bxx-pose .poster{border-radius:6px}
+@media (max-width:699px){.bxx-pose{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:900px){.bxx-change{max-width:720px}}
+aside .logo{white-space:nowrap;font-size:17px;gap:8px}
