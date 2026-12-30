@@ -1,0 +1,25 @@
+/* Sport : seulement des classes « sp- », avec les couleurs et les rayons de CSTV Web. */
+aside .logo.logo{gap:10px;white-space:nowrap;font-size:17px!important}aside .logo img{flex:none}
+main.page.sp-on.sp-on:not(.guide){display:block}.page.sp-on .hero{display:none}
+.sp{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-bottom:16px}
+.sp-vide{justify-items:start;padding:20px 0}.sp-vide h2,.sp-h{font:700 18px/24px Hanken}.sp-vide .btn{min-height:48px}h2.sp-h{margin-top:16px}h3.sp-h{margin-top:4px;font-size:14px;line-height:20px}
+.sp-v{gap:8px}.sp-v .chip{min-height:44px}.sp-v i{color:var(--dim);font-style:normal}.sp-v .on i{color:inherit}
+.sp-g{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}.sp-g.un{grid-template-columns:minmax(0,1fr)}
+.sp-m,.sp-c{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 12px;border:1px solid transparent;border-radius:8px;background:var(--s3);color:var(--ink);text-align:left}
+.sp-m .grow,.sp-c .grow{min-width:0}.sp-m b{margin:2px 0;font-size:16px;font-weight:600;line-height:21px}.sp-m small,.sp-c small{display:block;color:var(--dim);font-size:12px;line-height:17px}.sp-m .bar{display:block;height:3px;margin-top:8px}
+.sp-k{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:12px;line-height:18px}.sp-k .onair{padding:0 6px;font-size:10px;line-height:16px}.sp-r{flex:none;color:var(--dim)}
+.sp-m .sp-d,.sp-c .sp-d{color:var(--gold)}
+.sp-rail .scroll{gap:16px;margin-inline:0;padding:8px 0;align-items:stretch}.sp-rail .head{margin-bottom:12px}.sp-rail .sp-m{flex:none;width:290px}
+.sp-o{display:grid;grid-template-columns:1fr 1fr;gap:8px}.sp-o .sel{min-width:0;justify-content:space-between}@media(max-width:480px){.sp-o{grid-template-columns:minmax(0,1fr)}}
+.sp-i{width:100%;min-height:44px;padding:0 14px;border:1px solid #ffffff1a;border-radius:8px;background:var(--s3);color:var(--ink);font:500 16px Hanken}
+.sp-p{display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--dim);font-size:13px}.sp-p .bar{flex:0 0 100%}.sp-n{font-size:13px;line-height:19px}
+.sp-a{display:grid;gap:10px;justify-items:center;text-align:center}.sp-a .btn{min-height:48px;font-size:15px}
+.sp-c .poster{flex:none;width:56px;height:36px}.sp-c b{display:block;font-size:15px;font-weight:600;line-height:20px}.sp-c.on{border-color:var(--accent);background:var(--tonal)}
+.sp-e{flex:none;max-width:104px;color:var(--dim);font-size:12px;font-weight:700;line-height:16px;text-align:right}.sp-e.can{color:var(--accent2)}
+.sp-q{display:grid;gap:8px;padding:12px;border:1px solid #ffb30059;border-radius:8px;font-size:14px;line-height:20px}.sp-2{display:flex;flex-wrap:wrap;gap:8px}.sp-2 .btn,.sp-2 .chip{flex:1}
+.sp-q ul,.sp-w ul{display:grid;gap:2px;margin:0;padding:0;list-style:none;color:var(--dim);font-size:13px;line-height:18px}.sp-w{font-size:14px;line-height:20px}.sp-w summary{min-height:44px;padding:12px 0;color:var(--accent2);font-weight:600;cursor:pointer}.sp-w[open]>*+*{margin-top:10px}.sp-w div{display:grid;gap:4px;justify-items:start}
+.sp-l{display:grid;align-content:start;gap:8px;min-height:0;overflow:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.sp-go{position:sticky;bottom:calc(24px + env(safe-area-inset-bottom));min-height:52px;box-shadow:0 0 0 1px var(--s2),0 30px 0 6px var(--s2)}
+:is(.sp,.sp-l,.sp-a,.sp-2,.sp-q,.sp-w,.sp-rail) :focus-visible,.sp-c:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+@media(min-width:900px){.page.sp-on .sp{margin-top:14px}}
+@media(hover:hover){.sp-m:hover,button.sp-c:hover{background:var(--s4)}}
