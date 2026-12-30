@@ -1,0 +1,24 @@
+/* B01 : seulement des classes « b01- », avec les couleurs et les rayons de CSTV Web. */
+aside .logo{white-space:nowrap;font-size:20px}
+main.page.b01-on.b01-on:not(.guide){display:block}.page.b01-on .hero{display:none}
+.b01{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding-bottom:16px}
+.b01-o{display:flex;gap:8px}.b01-o .sel{flex:1;min-width:0;justify-content:space-between}.b01-o .btn{flex:none}.b01-o .sel.btn{flex:1}
+.b01-vide{display:grid;justify-items:start;gap:12px;padding:20px 0}.b01-vide h2,.b01-s h2{font:700 18px/24px Hanken}.b01-vide .btn{min-height:48px}
+.b01-s{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:6px}
+.b01-g{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}.b01-g.un{grid-template-columns:minmax(0,1fr)}
+.b01-m,.b01-c{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 12px;border:1px solid transparent;border-radius:8px;background:var(--s3);color:var(--ink);text-align:left}
+.b01-m b{margin:2px 0;font-size:16px;font-weight:600;line-height:21px}.b01-m small,.b01-c small{display:block;color:var(--dim);font-size:12px;line-height:17px}.b01-m .bar{display:block;height:3px;margin-top:8px}
+.b01-k{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:12px;line-height:18px}.b01-k .onair{padding:0 6px;font-size:10px;line-height:16px}.b01-r{flex:none;color:var(--dim)}
+.b01-m .b01-d,.b01-c .b01-d{color:var(--gold)}
+.b01-i{width:100%;min-height:44px;padding:0 14px;border:1px solid #ffffff1a;border-radius:8px;background:var(--s3);color:var(--ink);font:500 15px Hanken}
+.b01-p{display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--dim);font-size:13px}.b01-p .bar{flex:0 0 100%}.b01-n{font-size:12px;line-height:17px}
+.b01-a{display:grid;gap:10px;justify-items:center;text-align:center}.b01-a .btn{min-height:48px;font-size:15px}.b01-h{margin-top:4px;font:700 14px/20px Hanken}
+.b01-c .poster{flex:none;width:56px;height:36px}.b01-c b{display:block;font-size:15px;font-weight:600;line-height:20px}.b01-c.on{border-color:var(--accent);background:var(--tonal)}
+.b01-e{flex:none;max-width:104px;color:var(--dim);font-size:12px;font-weight:700;line-height:16px;text-align:right}.b01-e.can{color:var(--accent2)}
+.b01-q{display:grid;gap:8px;padding:12px;border:1px solid #ffb30059;border-radius:8px;font-size:14px;line-height:20px}.b01-2{display:flex;flex-wrap:wrap;gap:8px}.b01-2 .btn{flex:1}
+.b01-q ul,.b01-w ul{display:grid;gap:2px;margin:0;padding:0;list-style:none;color:var(--dim);font-size:13px;line-height:18px}.b01-w{font-size:14px;line-height:20px}.b01-w summary{min-height:44px;padding:12px 0;color:var(--accent2);font-weight:600;cursor:pointer}.b01-w[open]>*+*{margin-top:10px}.b01-w div{display:grid;gap:4px;justify-items:start}
+.b01-v{display:grid;align-content:start;gap:8px;min-height:0;overflow:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.b01-go{position:sticky;bottom:calc(24px + env(safe-area-inset-bottom));min-height:52px;box-shadow:0 0 0 1px var(--s2),0 30px 0 6px var(--s2)}
+.b01 :focus-visible,.b01-v :focus-visible,.b01-a :focus-visible,button.b01-c:focus-visible,.b01-w summary:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+@media(min-width:900px){.page.b01-on .b01{margin-top:14px}}
+@media(hover:hover){.b01-m:hover,button.b01-c:hover{background:var(--s4)}}

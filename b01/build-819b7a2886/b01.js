@@ -1,0 +1,415 @@
+/**
+ * B01 « Le match, toutes les chaînes », greffé dans une copie de CSTV Web.
+ * Tout le code de la fonction est ici ; le bundle ne contient que les appels à `B01` posés par construire.mjs.
+ * Rien n'est lu ni demandé au fournisseur tant que l'onglet « Matchs » n'a pas été réglé.
+ */
+(() => {
+'use strict';
+const JOUR = 86400, MARGE = 120, BASE = 'cstv-b01-web';
+const sec = () => Date.now() / 1000;
+const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/* ================= Règles : lire un programme, réunir les diffusions d'un même match ================= */
+const COMPETITIONS = [
+  ['Ligue des champions', 'football', /\b(ligue des champions|champions league|liga de campeones|ucl)\b/], ['Ligue Conférence', 'football', /\b(conference league|ligue (europa )?conference)\b/], ['Ligue Europa', 'football', /\b(ligue europa|europa league|uel)\b/],
+  ['Ligue 1', 'football', /\bligue 1\b/], ['Ligue 2', 'football', /\bligue 2\b/], ['National', 'football', /\bnational (1|2|foot\w*)\b/], ['Premier League', 'football', /\b(premier league|epl)\b/], ['Championship', 'football', /\bchampionship\b/], ['LaLiga', 'football', /\b(la ?liga|liga ea sports|liga espagnole)\b/], ['Serie A', 'football', /\bserie a\b/], ['Bundesliga', 'football', /\bbundesliga\b/], ['Eredivisie', 'football', /\beredivisie\b/], ['Liga Portugal', 'football', /\bliga portugal\b/], ['Süper Lig', 'football', /\bsuper lig\b/], ['Saudi Pro League', 'football', /\bsaudi (pro )?league\b/], ['MLS', 'football', /\bmls\b/],
+  ['Coupe de France', 'football', /\bcoupe de france\b/], ['FA Cup', 'football', /\bfa cup\b/], ['Carabao Cup', 'football', /\b(carabao cup|efl cup|league cup)\b/], ['Copa del Rey', 'football', /\bcopa del rey\b/], ['Coppa Italia', 'football', /\bcoppa italia\b/], ['DFB-Pokal', 'football', /\bdfb pokal\b/], ['Supercoupe', 'football', /\b(supercoupe|trophee des champions|supercopa|supercoppa|super cup)\b/],
+  ['Coupe d’Afrique', 'football', /\b(coupe d afrique|can 20\d\d|africa cup|afcon)\b/], ['Ligue des nations', 'football', /\b(ligue des nations|nations league)\b/], ['Coupe du monde', '', /\b(coupe du monde|world cup|mundial|mondial)\b/], ['Euro', '', /\b(uefa euro|euro 20\d\d|championnat d europe)\b/], ['Match amical', 'football', /\b(match amical|friendly|amistoso)\b/],
+  ['Top 14', 'rugby', /\btop 14\b/], ['Pro D2', 'rugby', /\bpro d ?2\b/], ['Champions Cup', 'rugby', /\bchampions cup\b/], ['Challenge Cup', 'rugby', /\bchallenge cup\b/], ['Six Nations', 'rugby', /\b(six nations|6 nations)\b/], ['Rugby Championship', 'rugby', /\brugby championship\b/], ['Super Rugby', 'rugby', /\bsuper rugby\b/],
+  ['NBA', 'basket', /\bnba\b/], ['WNBA', 'basket', /\bwnba\b/], ['Euroligue', 'basket', /\b(euroligue|euroleague)\b/], ['Betclic Élite', 'basket', /\bbetclic elite\b/], ['Starligue', 'handball', /\bstarligue\b/], ['NFL', 'football américain', /\bnfl\b/], ['NHL', 'hockey', /\bnhl\b/], ['MLB', 'baseball', /\bmlb\b/],
+  ['Roland-Garros', 'tennis', /\broland garros\b/], ['Wimbledon', 'tennis', /\bwimbledon\b/], ['US Open', 'tennis', /\bus open\b/], ['Open d’Australie', 'tennis', /\b(open d australie|australian open)\b/], ['ATP', 'tennis', /\batp\b/], ['WTA', 'tennis', /\bwta\b/], ['Coupe Davis', 'tennis', /\b(coupe davis|davis cup)\b/],
+];
+const SPORTS = [['football américain', /\b(football americain|american football)\b/], ['basket', /\bbasket(ball)?\b/], ['tennis', /\btennis\b/], ['rugby', /\brugby\b/], ['handball', /\bhand(ball)?\b/], ['volley', /\bvolley(ball)?\b/], ['hockey', /\bhockey\b/], ['baseball', /\bbaseball\b/], ['football', /\b(foot|football|futbol|soccer|calcio|fussball)\b/]];
+/** Noms courants d'une même équipe d'un guide à l'autre. Le premier est celui qu'on affiche. */
+const EQUIPES = `Paris SG=psg,paris sg,paris saint germain,paris st germain,paris|Marseille=om,o marseille,olympique de marseille,olympique marseille,marseille|Lyon=ol,o lyon,olympique lyonnais,lyon|Monaco=as monaco,monaco,asm|Lille=losc,losc lille,lille|Nice=ogc nice,ogcn,nice|Lens=rc lens,racing club de lens,lens|Rennes=stade rennais,rennes,stade rennais fc|Strasbourg=rc strasbourg,racing club de strasbourg,strasbourg|Nantes=fc nantes,nantes|Brest=stade brestois,stade brestois 29,brest|Saint-Étienne=as saint etienne,asse,saint etienne|Montpellier=montpellier hsc,montpellier|Toulouse=toulouse fc,tfc,stade toulousain,toulouse|Bordeaux=girondins de bordeaux,girondins,bordeaux|Reims=stade de reims,reims|Metz=fc metz,metz|Lorient=fc lorient,lorient|Le Havre=le havre ac,hac,le havre|Auxerre=aj auxerre,auxerre|Angers=angers sco,sco angers,angers
+Real Madrid=real madrid,r madrid|Barcelone=fc barcelona,fc barcelone,barca,barcelona,barcelone|Atlético Madrid=atletico madrid,atletico de madrid,atl madrid,atletico|Séville=sevilla,seville,fc seville,sevilla fc|Athletic Bilbao=athletic bilbao,athletic club,athletic|Real Sociedad=real sociedad,r sociedad|Betis=real betis,betis|Valence=valencia,valence,valencia cf|Villarreal=villarreal,villarreal cf
+Manchester United=manchester united,manchester utd,man utd,man united,man u|Manchester City=manchester city,man city|Liverpool=liverpool,liverpool fc|Arsenal=arsenal,arsenal fc|Chelsea=chelsea,chelsea fc|Tottenham=tottenham,tottenham hotspur,spurs|Newcastle=newcastle,newcastle united,newcastle utd|Aston Villa=aston villa|West Ham=west ham,west ham united|Nottingham Forest=nottingham forest,nottm forest,nottingham|Wolverhampton=wolverhampton,wolves,wolverhampton wanderers|Brighton=brighton,brighton hove albion,brighton and hove albion|Leicester=leicester,leicester city|Everton=everton,everton fc
+Bayern Munich=bayern munich,bayern munchen,fc bayern,bayern,fc bayern munchen|Dortmund=borussia dortmund,bvb,dortmund,bor dortmund|Leverkusen=bayer leverkusen,leverkusen,bayer 04 leverkusen|Leipzig=rb leipzig,leipzig|Mönchengladbach=borussia monchengladbach,monchengladbach,gladbach,bor monchengladbach|Francfort=eintracht frankfurt,eintracht francfort,francfort,frankfurt
+Juventus=juventus,juventus turin,juve|Inter Milan=inter,inter milan,internazionale,inter de milan|AC Milan=ac milan,milan ac,milan|Naples=napoli,naples,ssc napoli|AS Rome=as roma,roma,as rome,rome|Lazio=lazio,lazio rome,ss lazio|Atalanta=atalanta,atalanta bergame,atalanta bergamo|Benfica=benfica,benfica lisbonne,sl benfica|Porto=fc porto,porto|Sporting=sporting,sporting cp,sporting portugal,sporting lisbonne|Ajax=ajax,ajax amsterdam|PSV=psv,psv eindhoven|Bruges=club brugge,bruges,fc bruges,club bruges
+France=france,francia,frankreich|Allemagne=allemagne,germany,alemania,deutschland,germania|Espagne=espagne,spain,espana,spanien,spagna|Angleterre=angleterre,england,inglaterra,inghilterra|Italie=italie,italy,italia,italien|Portugal=portugal|Belgique=belgique,belgium,belgica,belgien,belgio|Pays-Bas=pays bas,netherlands,holland,paises bajos,niederlande,olanda|Croatie=croatie,croatia,croacia|Suisse=suisse,switzerland,suiza,schweiz|Brésil=bresil,brazil,brasil|Argentine=argentine,argentina|Maroc=maroc,morocco,marruecos|Algérie=algerie,algeria,argelia|Sénégal=senegal|Côte d’Ivoire=cote d ivoire,ivory coast|Tunisie=tunisie,tunisia,tunez|États-Unis=etats unis,usa,united states,estados unidos|Écosse=ecosse,scotland,escocia|Irlande=irlande,ireland,irlanda|Pays de Galles=pays de galles,wales,gales|Afrique du Sud=afrique du sud,south africa,sudafrica|Nouvelle-Zélande=nouvelle zelande,new zealand,nueva zelanda|Australie=australie,australia|Turquie=turquie,turkey,turquia,turkiye|Pologne=pologne,poland,polonia
+Racing 92=racing 92|Stade français=stade francais,stade francais paris|La Rochelle=stade rochelais,la rochelle|Clermont=asm clermont,clermont,asm clermont auvergne|Toulon=rc toulon,rct,toulon`;
+const ALIAS = new Map(EQUIPES.split(/[|\n]/).flatMap(x => { const [nom, l] = x.split('='); return l.split(',').map(a => [a, nom]); }));
+const RESUME = /\b(resumes?|highlights?|resumen|temps forts|best of|les buts|goals?|debrief|zusammenfassung|sintesi)\b/, REDIFF = /\b(rediff(usion)?|replay|encore|repeticion|repeat|retro|classics?|wiederholung|replica)\b/;
+const MAG = /\b(journal|meteo|magazine|mag|avant match|apres match|pre match|post match|studio|multiplex|zapping|plateau|emission|talk|show|news|infos?|jt|etape|episode|saison|manche|essais libres|practice|semaine|teleachat|documentaire|histoire|legendes?|matinale|club house|conference de presse|tirage)\b/;
+const BRUIT = /^(\d+|(les |la |le )?(quarts?|huitiemes?|seiziemes?|demi|petite)?( de)? ?finales?( (aller|retour))?|demi finales?|(\d+ ?e?|premiere|derniere) journee|journee \d+|j ?\d+|(match ?)?day \d+|jornada \d+|round (of )?\d+|\d+ ?(er|e|eme) tour|phase (de|a).*|play ?offs?|barrages?|groupe \w|group \w|aller|retour|en direct|direct|live|hd|fhd|4k|vf|vo|inedit|sports?|saison .*|20\d\d( 20\d\d)?|match \d+|game \d+|test match|amical)$/;
+const CATEGORIE = [['jeunes', /\bu ?(1\d|2[0-3])\b|\b(espoirs|juniors?|youth|primavera)\b/], ['féminines', /\b(feminines?|women|wom|femenin[ao]|frauen|femminile|dames)\b/], ['réserve', /\b(reserves?|equipe b)\b/]];
+/** Un score, ou un verbe qui raconte la fin. */
+const SCORE = /(?<![\d:/h.])\d{1,3}\s?[-–]\s?\d{1,3}(?![\d:/h]|[.-]\d|\s?(e|eme|er|ere|re|nd|th|h|j)\b|\p{L})/iu;
+const PARLANT = /\b(victoires?|vainqueurs?|gagne\w*|remporte\w*|bat|battu\w*|bate|s impose\w*|renvers\w+|arrach\w+|exploit|qualifi(?!cations?\b)\w+|scores?|elimin\w+|defaites?|sacres?|sacree?s?|championn?e?s? du monde|humili\w+|ecras\w+|corrige\w*|wins?|won|beats?|beaten|defeats?|gana|gano|vence\w*|remontada|tirs au but|prolongations?|penalties)\b/;
+const parlant = t => SCORE.test(t) || PARLANT.test(fold(t));
+
+const norm = s => fold(s).replace(/\bst\b/g, 'saint').replace(/\bste\b/g, 'sainte');
+const OUTILS = new Set('fc cf sc ac as afc ssc rc us sv vfl vfb tsg bk if fk nk sk cd ud rcd ogc club stade the le la les de du des el los'.split(' '));
+/** Un camp : nom affiché, clé si l'équipe est connue, mots utiles sinon. */
+function equipe(brut) {
+  const n = norm(brut), nom = ALIAS.get(n) ?? ALIAS.get(n.split(' ').filter(m => !/^(fc|cf|sc|afc)$/.test(m)).join(' '));
+  if (nom) return {brut, nom, connu: true, cle: norm(nom), mots: norm(nom).split(' ')};
+  const tous = n.split(' ').filter(Boolean), utiles = tous.filter(m => !OUTILS.has(m)), mots = utiles.length ? utiles : tous;
+  return {brut, nom: brut, connu: false, cle: mots.join(' '), mots};
+}
+const debarrasse = s => s.replace(/["«»“”]/g, ' ').replace(/\b(en direct|direct|live|replay|rediffusion|rediff|rediff\.|in[ée]dit|hd|uhd|4k)\b/gi, ' ').replace(/\b\d{1,2}\s?[h:]\s?\d{2}\b/g, ' ').replace(/\b(u ?(?:1\d|2[0-3])|f[ée]minines?|women|femenino|femenina|frauen)\b/gi, ' ').replace(/\s\d$/, ' ').replace(/^[\s\-–—.,/]+|[\s\-–—.,/]+$/g, '').replace(/\s+/g, ' ').trim();
+const compet = f => COMPETITIONS.find(c => c[2].test(f));
+const bruit = s => { const f = fold(s); if (!f || BRUIT.test(f)) return true; const reste = COMPETITIONS.reduce((r, c) => r.replace(c[2], ' '), SPORTS.reduce((r, x) => r.replace(x[1], ' '), f)).replace(/\b(masculin|messieurs|simple|championnat|de|d|du|la|le|uber eats|mcdonald s|mcdonalds|bkt|ea sports|uefa|direct|live|en)\b/g, ' ').trim(); return !reste || BRUIT.test(reste); };
+const campOk = s => { const f = fold(s); return f.length >= 2 && s.length <= 42 && f.split(' ').length <= 6 && /[a-z]{2}/.test(f) && !MAG.test(f) && !bruit(s); };
+const FORT = /\s+(?:vs|v|contre|x|@)\s+|\s*\/\s*|\s+\(?\d{1,3}\s?[-–]\s?\d{1,3}\)?\s+/i, FAIBLE = /\s+[-–—]\s+/;
+/** Cherche « un camp contre un autre » dans un titre ou une première phrase. */
+function camps(texte) {
+  const t = String(texte).replace(/\bvs?\./gi, m => m.slice(0, -1)).replace(/\bSt\.\s/g, 'St ').replace(/[([][^)\]]*[)\]]/g, ' ');
+  for (const bout of t.split(/\s*[|;•]\s*|\s*:\s+|\s+:\s*|(?<=[\p{L}\d]{3}|\d)\.\s+|,\s+|!\s*/u)) {
+    const pieces = bout.split(FAIBLE).map(x => x.trim()).filter(Boolean);
+    for (const p of pieces) { const c = p.split(FORT).map(debarrasse); if (c.length === 2 && c.every(campOk)) return {c, fort: true}; }
+    const c = pieces.map(debarrasse).filter(x => !bruit(x)); if (c.length === 2 && c.every(campOk)) return {c, fort: false};
+    const sigles = bout.trim().match(/^([A-ZÉ]{2,5})[-–]([A-ZÉ]{2,5})$/); if (sigles) return {c: [sigles[1], sigles[2]], fort: false};
+  }
+  return null;
+}
+/** Lit un programme. `null` : ce n'est pas une rencontre, ou c'est un résumé, qui raconterait le score. */
+function lire(p, ch) {
+  const duree = p.to - p.from; if (!(duree >= 2400 && duree <= 25200)) return null;
+  const titre = String(p.t ?? ''), ft = fold(titre), resume = String(p.plot ?? '').slice(0, 220), tout = ft + ' ' + fold(resume);
+  if (RESUME.test(ft) || /\b(avant|apres|pre|post) match\b/.test(ft)) return null;
+  const comp = compet(ft) ?? compet(tout), sport = SPORTS.find(s => s[1].test(ft))?.[0] || comp?.[1] || SPORTS.find(s => s[1].test(tout))?.[0] || '';
+  let r = camps(titre); if (!r && (compet(ft) || SPORTS.some(s => s[1].test(ft)))) r = camps(resume);
+  if (!r) return null;
+  const e = r.c.map(equipe), sur = comp || sport || e.every(x => x.connu) || (e.some(x => x.connu) && duree >= 4500);
+  if ((!r.fort && !sur) || e[0].cle === e[1].cle) return null;
+  // « Coup d'envoi à 21h » dans la description vaut mieux que l'heure du programme, qui compte l'avant-match.
+  const ce = fold(resume).match(/coup d envoi (?:a |prevu a )?(\d{1,2})(?: ?h ?| )(\d\d)?/); let annonce = p.from, precis = false;
+  if (ce) { const d = new Date(p.from * 1000); d.setHours(+ce[1], +(ce[2] ?? 0), 0, 0); const x = d.getTime() / 1000; if (x >= p.from && x <= p.from + 5400) { annonce = x; precis = true; } }
+  return {uid: ch + '@' + p.from, ch, p, titre, de: p.from, a: p.to, annonce, precis, redif: REDIFF.test(ft), sport, comp: comp?.[0] ?? '', cat: CATEGORIE.find(c => c[1].test(ft))?.[0] ?? '', e};
+}
+/** 1 : même camp. Entre 0 et 1 : les noms se ressemblent, sans preuve. */
+function proche(a, b, sport) {
+  if (a.cle === b.cle) return 1; if (a.connu && b.connu) return 0;
+  const x = a.mots, y = b.mots, nom = m => m.at(-1);
+  if (sport === 'tennis' && nom(x) === nom(y)) { const i = x.length > 1 ? x[0][0] : '', j = y.length > 1 ? y[0][0] : ''; return !i || !j || i === j ? 1 : 0; }
+  const pareil = (m, n) => m === n || (m.length >= 4 && n.length >= 4 && (m.startsWith(n) || n.startsWith(m))), c = x.filter(m => m.length > 1 && y.some(n => pareil(m, n))).length;
+  return !c ? 0 : c === x.length && c === y.length ? .95 : .3 + .4 * c / Math.min(x.length, y.length);
+}
+function regard(a, b) { const s = a.sport || b.sport, d = [proche(a.e[0], b.e[0], s), proche(a.e[1], b.e[1], s)], c = [proche(a.e[0], b.e[1], s), proche(a.e[1], b.e[0], s)]; return Math.min(...c) > Math.min(...d) || (Math.min(...c) === Math.min(...d) && c[0] + c[1] > d[0] + d[1]) ? c : d; }
+const heure = s => new Date(s * 1000).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
+/** Trois indices : participants, compétition, horaire. Un doute n'est jamais fusionné tout seul. */
+function comparer(a, b) {
+  const non = {verdict: 'different', redif: false};
+  if (b.de >= a.de + 2 * JOUR || a.de >= b.de + 2 * JOUR || a.cat !== b.cat || (a.sport && b.sport && a.sport !== b.sport) || (a.comp && b.comp && a.comp !== b.comp)) return non;
+  const ecart = Math.abs(b.annonce - a.annonce), ensemble = a.de < b.a && b.de < a.a, redif = !ensemble && b.de >= a.a - 60;
+  if ((!ensemble && !redif) || (a.precis && b.precis && ensemble && ecart > 900)) return non;
+  const bas = Math.min(...regard(a, b)); if (!bas) return non;
+  return {verdict: bas >= .9 && (redif ? b.redif || (a.comp && a.comp === b.comp) : ecart <= 5400) ? 'meme' : 'incertain', redif};
+}
+/** Le même jugement, en toutes lettres, seulement pour l'écran. */
+function raisons(a, b) {
+  const memes = Math.min(...regard(a, b)) >= .9, noms = b.e.map(x => x.brut).join(' / '), min = Math.round(Math.abs(b.annonce - a.annonce) / 60), redif = b.de >= a.a - 60;
+  return [['Participants', memes ? 'Oui' : 'Proche', memes ? `« ${noms} » : les deux mêmes camps` : `« ${noms} » ressemble, sans certitude`], ['Compétition', a.comp && b.comp ? 'Oui' : 'Inconnu', a.comp && b.comp ? b.comp : 'Non précisée par une des deux chaînes'],
+    redif ? ['Horaire', 'Rediffusion', `${heure(b.de)}, après la rencontre`] : ['Horaire', min <= 90 ? 'Oui' : 'Proche', min ? `${heure(b.de)}, ${min} min d’écart` : `${heure(b.de)}, même horaire`]];
+}
+const richesse = l => (l.redif ? 0 : 8) + (l.precis ? 4 : 0) + (l.comp ? 2 : 0) + l.e.filter(x => x.connu).length;
+const cleDe = l => [...l.e.map(x => x.cle).sort(), l.cat, new Date(l.annonce * 1000).toLocaleDateString('fr-CA')].filter(Boolean).join('_').replace(/ /g, '-');
+/** Le résultat ne dépend pas de l'ordre d'arrivée. `choix` : réponses données aux cas douteux. */
+function regrouper(lectures, choix = {}) {
+  const lus = [...lectures].sort((a, b) => a.redif - b.redif || a.de - b.de - (richesse(a) - richesse(b)) * 1e-3 || (a.uid < b.uid ? -1 : 1)), groupes = [], index = new Map();
+  const ranger = (g, l) => { for (const m of l.e.flatMap(x => x.mots)) { const k = m.slice(0, 4), s = index.get(k); if (s) s.add(g); else index.set(k, new Set([g])); } };
+  const voisins = l => { const s = new Set(); for (const m of l.e.flatMap(x => x.mots)) for (const g of index.get(m.slice(0, 4)) ?? []) s.add(g); return [...s]; };
+  const ouvrir = l => { const g = {cle: cleDe(l), tete: l, membres: [l], redifs: [], doutes: [], confirmes: []}; groupes.push(g); ranger(g, l); return g; };
+  const joindre = (g, l, c) => { (c.redif ? g.redifs : g.membres).push(l); ranger(g, l); if (!g.tete.comp && l.comp) g.comp = l.comp; };
+  const reste = [];
+  for (const l of lus) {
+    // Compatible avec TOUS les membres : un maillon intermédiaire ne relie pas deux rencontres.
+    const vus = []; for (const g of voisins(l)) { const c = comparer(g.tete, l); if (c.verdict === 'different') continue; const tous = g.membres.map(m => (m === g.tete ? c : comparer(m, l))); if (tous.every(x => x.verdict !== 'different')) vus.push({g, c, tous}); }
+    const sur = vus.find(x => x.c.verdict === 'meme') ?? vus.find(x => x.tous.some(c => c.verdict === 'meme'));
+    if (sur) joindre(sur.g, l, sur.c.verdict === 'meme' ? sur.c : sur.tous.find(c => c.verdict === 'meme')); else if (vus.length) reste.push(l); else ouvrir(l);
+  }
+  for (const l of reste) {
+    const x = voisins(l).map(g => ({g, c: comparer(g.tete, l)})).find(x => x.c.verdict !== 'different'), dit = x && choix[l.uid + '>' + x.g.cle];
+    if (x && (dit === 'oui' || x.c.verdict === 'meme')) { joindre(x.g, l, x.c); if (dit === 'oui') x.g.confirmes.push(l.uid); }
+    else { ouvrir(l); if (x && dit !== 'non') x.g.doutes.push(l); }
+  }
+  for (const g of groupes) {
+    const t = g.tete, precis = g.membres.find(m => m.precis), n = g.membres.map(m => m.e).flat();
+    g.comp ??= t.comp; g.cat = t.cat; g.sport = g.membres.find(m => m.sport)?.sport ?? ''; g.e = t.e.map(x => (x.connu ? x : n.find(y => y.connu && proche(x, y, g.sport) >= .9) ?? x));
+    g.debut = precis?.annonce ?? Math.max(...g.membres.map(m => m.annonce)); g.fin = Math.max(...g.membres.map(m => m.a));
+    // Domicile en premier : l'ordre annoncé par la majorité des chaînes.
+    if (g.membres.filter(m => proche(m.e[0], g.e[1], g.sport) > proche(m.e[0], g.e[0], g.sport)).length * 2 > g.membres.length) g.e = [g.e[1], g.e[0]];
+    g.titre = g.e.map(x => x.nom).join(' – ');
+  }
+  return groupes.sort((a, b) => a.debut - b.debut || (a.cle < b.cle ? -1 : 1));
+}
+const titreSur = (l, sansSpoiler) => (sansSpoiler && parlant(l.titre) ? l.e.map(x => x.nom).join(' – ') + ' (titre masqué)' : l.titre);
+
+/* --- Chaînes du catalogue --- */
+const INTERTITRE = /^[^\p{L}\p{N}]*$|^\s*[#=*_~•●■◆★☆▬━─═►◄▶◀-]{2,}/u, ADULTE = /adult|xxx|\+\s*18|18\s*\+/i;
+const SPORT = /\b(sports?|sportv|spor|foot|football|futbol|soccer|rugby|tennis|ligue [12]|champions league|premier league|la ?liga|bundesliga|serie a|dazn|eurosport|bein|nba|nfl|nhl|mlb|mls|basket|handball|canal foot|rmc sport|l equipe|espn|sky sports?|tnt sports?|deportes?)\b/;
+const CODES = {FR: 'FR', VF: 'FR', VFF: 'FR', VFQ: 'FR', VFI: 'FR', QC: 'FR', EN: 'EN', UK: 'EN', US: 'EN', ES: 'ES', LAT: 'ES', DE: 'DE', IT: 'IT', PT: 'PT', NL: 'NL', AR: 'AR', TR: 'TR', PL: 'PL', BE: 'BE', CH: 'CH', CA: 'CA', RO: 'RO', RU: 'RU', MULTI: 'MULTI', VO: 'VO', VOST: 'VO', VOSTFR: 'VO'};
+const PAYS = [['FR', /\b(france|francais|francaises?|french)\b/], ['EN', /\b(uk|usa?|united kingdom|england|english|anglais)\b/], ['ES', /\b(spain|espana|espagne|spanish|latino|deportes)\b/], ['DE', /\b(germany|allemagne|deutsch(land)?)\b/], ['IT', /\b(italy|italie|italia)\b/], ['PT', /\b(portugal|brazil|brasil|bresil)\b/], ['NL', /\b(netherlands?|pays bas|holland|nederland)\b/], ['AR', /\b(arab(ic|e|es)?)\b/], ['TR', /\b(turkey|turquie|turkiye|turkish)\b/], ['PL', /\b(poland|pologne|polska)\b/], ['BE', /\b(belgium|belgique|belgie)\b/], ['CH', /\b(switzerland|suisse|schweiz)\b/], ['CA', /\bcanada\b/], ['RO', /\b(romania|roumanie)\b/], ['RU', /\b(russia|russie)\b/]];
+const langueCat = n => { const f = fold(n), m = f.split(' ')[0].toUpperCase(); return CODES[m] ?? PAYS.find(p => p[1].test(f))?.[0] ?? ''; };
+const LANGUES = {FR: 'Français', EN: 'Anglais', ES: 'Espagnol', DE: 'Allemand', IT: 'Italien', PT: 'Portugais', NL: 'Néerlandais', AR: 'Arabe', TR: 'Turc', PL: 'Polonais', RO: 'Roumain', RU: 'Russe', BE: 'Belgique', CH: 'Suisse', CA: 'Canada', MULTI: 'Multilingue', VO: 'Version originale', '': 'Langue non précisée'};
+const nomLangue = l => LANGUES[l] ?? l;
+const estSport = n => SPORT.test(fold(n)) && !ADULTE.test(n);
+/** Une chaîne par nom et par langue ; ses variantes (4K, FHD…) partagent le même programme. */
+function chainesDe(groupes, cats, noms) {
+  const m = new Map(), langues = new Map([...cats].map(c => [c, langueCat(noms.get(c) ?? '')]));
+  for (const g of groupes) for (const i of g.all) {
+    if (!cats.has(i.c) || i.adult || ADULTE.test(i.t) || ADULTE.test(noms.get(i.c) ?? '') || INTERTITRE.test(i.t)) continue;
+    const l = CODES[String(i.l).toUpperCase()] ?? (i.l ? String(i.l).toUpperCase() : langues.get(i.c)), cle = g.f + '|' + l, c = m.get(cle);
+    if (c) c.v.push(i); else m.set(cle, {cle, g, nom: g.main.t, l, v: [i]});
+  }
+  return m;
+}
+const RANG = ['SD', '', 'HD', 'HEVC', 'FHD', '3D', 'HDR', '4K'];
+/** On écarte d'abord ce qui ne peut pas servir, on classe ensuite : langue, coupures récentes, première diffusion, définition. */
+function classer(l, langue, max = '4K', pannes = {}) {
+  const lang = s => (s.l === langue ? 0 : s.l === 'MULTI' ? 1 : s.l === '' ? 2 : 3), q = s => { const r = RANG.indexOf(s.item.q); return r > RANG.indexOf(max) ? -r : r; }, coupe = s => (pannes[s.item.id] > sec() - JOUR ? 1 : 0);
+  return [...l].sort((a, b) => lang(a) - lang(b) || coupe(a) - coupe(b) || a.redif - b.redif || q(b) - q(a) || (a.id < b.id ? -1 : 1));
+}
+if (typeof module === 'object') { module.exports = {lire, comparer, regrouper, parlant, titreSur, chainesDe, classer, langueCat, estSport, fold, camps}; return; }
+
+/* ================= Base à part : jamais dans « cstv-alpha », jamais envoyée au compte ================= */
+let base = null, ecrit = Promise.resolve();
+const ouvre = () => base ??= new Promise((ok, non) => { const q = indexedDB.open(BASE, 1); q.onupgradeneeded = () => q.result.createObjectStore('data'); q.onsuccess = () => { q.result.onversionchange = () => { q.result.close(); base = null; }; ok(q.result); }; q.onerror = () => { base = null; non(q.error); }; });
+const table = async (mode, f) => { const db = await ouvre(); return new Promise((ok, non) => { const t = db.transaction('data', mode), r = f(t.objectStore('data')); t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => non(t.error); }); };
+/** Avant tout réglage, on ne crée même pas la base. */
+const existe = async () => { try { return !!base || (await indexedDB.databases()).some(d => d.name === BASE); } catch { return true; } };
+const lis = async k => ((await existe()) ? table('readonly', s => s.get(k)) : undefined);
+const garde = (k, v) => { const x = JSON.parse(JSON.stringify(v)); return ecrit = ecrit.then(() => table('readwrite', s => s.put(x, k))).catch(() => {}); };
+
+/* ================= Branchement sur l'application ================= */
+let V, A, h; const NEUF = () => ({cats: null, langue: 'FR', spoil: true, suivis: {}, choix: {}});
+let tab, prefs, now, tour, fiche, regle, question, S, lecteur, etat, pannes = {}, reprises, guide = {}, extra = new Map();
+let chaines, groupes, noms, pret, suivies;
+const app = {};
+function init(vue, a) {
+  V = vue; A = a; h = V.h; const {ref, shallowRef, computed, watch} = V;
+  tab = ref(false); prefs = ref(NEUF()); now = ref(sec()); tour = ref(0); fiche = ref(null); regle = ref(false); question = ref(null); S = shallowRef(null); lecteur = shallowRef(null); etat = ref({fait: 0, total: 0, marche: false, vides: 0, fini: false}); reprises = ref({}); pret = ref(false);
+  noms = computed(() => new Map(A.cats().map(c => [c.id, c.n])));
+  chaines = computed(() => (prefs.value.cats ? chainesDe(A.groups(), new Set(prefs.value.cats), noms.value) : new Map()));
+  suivies = computed(() => new Set(prefs.value.cats && prefs.value.spoil ? [...chaines.value.values()].flatMap(c => c.v.map(i => i.id)) : []));
+  const lectures = computed(() => { tour.value; const out = [], m = chaines.value; for (const [cle, c] of Object.entries(guide)) if (m.has(cle)) for (const l of c.lus ??= c.l.map(p => lire(p, cle)).filter(Boolean)) out.push(l); for (const l of extra.values()) if (!out.some(x => x.uid === l.uid)) out.push(l); return out; });
+  groupes = computed(() => { const t = sec(); return regrouper(lectures.value.filter(l => l.a > t - 3 * JOUR && l.de < t + 3 * JOUR), prefs.value.choix); });
+  watch([A.ready, A.pid], () => { if (A.ready.value) void charge(); }, {immediate: true});
+  // La séance s'arrête avec le lecteur, ou dès qu'on part sur une chaîne étrangère au match.
+  watch(A.playing, p => { const s = S.value; if (!p) { lecteur.value = null; S.value = null; } else if (s && !s.l.some(x => x.item.id === p.item.id || x.g.key === p.g.key)) { S.value = null; } });
+  app.Matchs = V.define({name: 'B01Matchs', setup: Matchs}); app.Global = V.define({name: 'B01Global', setup: () => Global}); app.Panneau = V.define({name: 'B01Panneau', setup: () => Panneau});
+  app.tab = tab; app.seance = S;
+  setInterval(() => { if (tab.value || fiche.value || S.value) now.value = sec(); }, 15000);
+  setInterval(battement, 1000);
+}
+let charge_ = 0;
+async function charge() {
+  const n = ++charge_, id = A.pid.value; pret.value = false; fiche.value = null; regle.value = false;
+  const [p, r, g, x] = await Promise.all([lis('prefs:' + id), lis('reprises:' + id), lis('guide'), lis('pannes')]).catch(() => []); if (n !== charge_) return;
+  prefs.value = {...NEUF(), ...p}; reprises.value = r ?? {}; if (!Object.keys(guide).length) guide = g ?? {}; pannes = x ?? {}; extra = new Map(); tour.value++; pret.value = true;
+  if (tab.value) void lireGuides();
+}
+const regler = o => { prefs.value = {...prefs.value, ...o}; garde('prefs:' + A.pid.value, prefs.value); };
+async function wipe() { arret = true; guide = {}; pannes = {}; extra = new Map(); prefs.value = NEUF(); reprises.value = {}; tour.value++; if (await existe()) { ecrit = ecrit.then(() => table('readwrite', s => s.clear())).catch(() => {}); await ecrit; } }
+
+/* --- Lecture des programmes : seulement l'onglet ouvert, deux chaînes à la fois, jamais pendant une lecture --- */
+const FRAIS = 3 * 3600; let arret = false, court = false;
+const aLire = () => [...chaines.value.values()].filter(c => !(guide[c.cle]?.lu > sec() - FRAIS));
+const pause = ms => new Promise(r => setTimeout(r, ms));
+async function lireGuides(encore = false) {
+  if (court || !pret.value || !prefs.value.cats || A.demo.value) return;
+  const plafond = A.direct.value ? 120 : 60, file = aLire().sort((a, b) => (b.l === prefs.value.langue) - (a.l === prefs.value.langue) || b.v.some(i => i.arch) - a.v.some(i => i.arch)); if (!file.length) { etat.value = {...etat.value, fini: true, reste: 0}; return; }
+  court = true; arret = false; const lot = file.slice(0, plafond), qui = A.pid.value; etat.value = {fait: 0, total: lot.length, marche: true, vides: 0, reste: file.length - lot.length, fini: false};
+  let depuis = 0;
+  const un = async () => {
+    for (let c; !arret && (c = lot.shift());) {
+      while (!arret && (A.playing.value || document.hidden || !tab.value)) { if (!tab.value && !A.playing.value) arret = true; else await pause(700); }
+      if (arret || A.pid.value !== qui) break;
+      const v = [...c.v].sort((a, b) => (b.arch ?? 0) - (a.arch ?? 0)), l = await A.agenda(v[0].id).then(async l => (l.length || !v[1] ? l : await A.agenda(v[1].id))).catch(() => []), t = sec();
+      const utiles = l.filter(p => p.to > t - 3 * JOUR && p.from < t + 3 * JOUR).map(p => ({t: String(p.t).slice(0, 200), plot: String(p.plot ?? '').slice(0, 220), from: p.from, to: p.to, ...(p.arch && {arch: true})})), lus = utiles.map(p => lire(p, c.cle)).filter(Boolean);
+      guide[c.cle] = {lu: t, l: lus.map(x => x.p), lus}; etat.value = {...etat.value, fait: etat.value.fait + 1, vides: etat.value.vides + !l.length};
+      if (Date.now() - depuis > 700) { depuis = Date.now(); tour.value++; } if (etat.value.fait % 25 === 0) sauver();
+    }
+  };
+  await Promise.all([un(), un()]); court = false; tour.value++; sauver(); etat.value = {...etat.value, marche: false, fini: true, reste: aLire().length};
+}
+const sauver = () => { const t = sec(); garde('guide', Object.fromEntries(Object.entries(guide).filter(([, c]) => c.lu > t - JOUR).map(([k, c]) => [k, {lu: c.lu, l: c.l}]))); };
+
+/* --- Sources d'un match --- */
+function sourcesDe(g) {
+  const out = [], vus = new Set();
+  for (const [liste, redif] of [[g.membres, false], [g.redifs, true]]) for (const l of liste) {
+    const c = chaines.value.get(l.ch) ?? l.c; if (!c) continue; const lu = guide[l.ch]?.lu ?? 0;
+    for (const item of c.v) {
+      const id = item.id + '@' + l.de; if (vus.has(id)) continue; vus.add(id);
+      // Le guide gardé date d'avant la fin du programme : le fournisseur n'avait pas encore pu marquer le replay.
+      out.push({id, item, g: c.g, nom: c.nom, l: c.l, redif, lecture: l, prog: {...l.p, arch: l.p.arch || lu < l.a}});
+    }
+  }
+  return out;
+}
+const depart = s => A.start(s.item, s.prog), enDirect = s => !s.redif && s.lecture.de <= sec() && s.lecture.a > sec();
+const trier = l => classer(l, prefs.value.langue, A.settings.max, pannes);
+/** Même instant de la rencontre sur une autre source. Une rediffusion est décalée d'autant. */
+function instant(de, vers, pos) {
+  const t = sec(), p = de && !!(de.redif || vers.redif) ? pos - de.lecture.de + vers.lecture.de : pos, x = Math.max(p, vers.lecture.de - MARGE);
+  return !vers.item.arch || x < t - vers.item.arch * JOUR + 60 || x > Math.min(t - 20, vers.lecture.a + 600) || depart(vers) == null ? null : x;
+}
+const progSur = s => ({t: prefs.value.spoil ? s.lecture.e.map(x => x.nom).join(' – ') : s.prog.t, plot: '', from: s.prog.from, to: s.prog.to, arch: s.prog.arch});
+const infoSource = s => [nomLangue(s.l), s.item.q].filter(Boolean).join(' · ');
+
+/** Lance le match. `quoi` : 'debut', 'reprise' ou 'direct'. */
+function lancer(g, quoi, choisie, sur = false) {
+  const l = sourcesDe(g), rep = reprises.value[g.cle];
+  if (quoi === 'direct') {
+    const s = choisie ?? trier(l.filter(enDirect))[0]; if (!s) return A.say('Ce match n’est pas en direct pour le moment.');
+    if (prefs.value.spoil && !sur && sec() > g.debut + 300) return demander(g.debut, () => lancer(g, quoi, s, true));
+    return partir(g, l, 'direct', () => A.launch(s.g, s.item, [], {cat: s.item.c}));
+  }
+  const bons = l.filter(s => s.item.arch && depart(s) != null), s = choisie ?? (quoi === 'reprise' && bons.find(x => x.item.id === rep?.id)) ?? null, x = s || trier(bons)[0];
+  if (!x) return A.say('Aucune chaîne ne garde ce match en replay.');
+  const pos = quoi === 'reprise' && rep ? instant(l.find(y => y.item.id === rep.id), x, rep.pos) ?? depart(x) : depart(x);
+  partir(g, l, 'replay', () => A.replay(x.g, x.item, pos, progSur(x), x.item.c));
+}
+/** Le lecteur s'ouvre ; s'il l'était déjà, il change de flux. */
+function partir(g, l, mode, lance) { const ouvert = A.playing.value && lecteur.value; fiche.value = null; S.value = {cle: g.cle, titre: g.titre, l, mode, coupees: new Set(), pertes: []}; lance(); if (ouvert) { ouvert.panel.value = ''; ouvert.open(); } }
+const demander = (debut, oui) => { question.value = {debut, oui}; };
+
+/* ================= Dans le lecteur ================= */
+const enCours = () => { const s = S.value, p = A.playing.value; return s && p ? s.l.filter(x => x.item.id === p.item.id).sort((a, b) => a.redif - b.redif)[0] ?? s.l.find(x => x.g.key === p.g.key) : null; };
+const cache = () => !!S.value && !!A.playing.value && prefs.value.spoil;
+/** Titres de guide sans spoiler. Pendant un match : partout. Le reste du temps : seulement sur les chaînes des catégories sport choisies. */
+const masque = (p, id) => {
+  if (!p) return p; const seance = cache(); if (!seance && !suivies.value.has(id)) return p;
+  const dit = parlant(p.t), l = dit ? lire(p, '') : null; if (!dit && !seance && !parlant(p.plot ?? '')) return p;
+  return {...p, plot: '', t: dit ? (l ? l.e.map(x => x.nom).join(' – ') : 'Titre masqué') : p.t};
+};
+function player(api) { lecteur.value = api; if (S.value) S.value.depuis = 0; }
+const noter = s => { pannes = {...Object.fromEntries(Object.entries(pannes).filter(([, t]) => t > sec() - JOUR)), [s.item.id]: sec()}; garde('pannes', pannes); };
+/** Passe sur une source au même moment du match. */
+function passer(s, pos, pourquoi = '') {
+  const api = lecteur.value, de = enCours(), seance = S.value; if (!api || !seance) return false;
+  if (seance.mode === 'replay') {
+    const t = instant(de, s, pos); if (t == null) return false;
+    A.say(`${pourquoi}${s.nom} (${infoSource(s)}), ${t > pos + 60 && !s.redif && !de?.redif ? 'au début de sa diffusion' : s.redif || de?.redif ? 'à peu près au même moment' : 'au même moment'}.`); api.panel.value = ''; seance.depuis = 0; A.replay(s.g, s.item, t, progSur(s), s.item.c);
+  } else { A.say(`${pourquoi}${s.nom} (${infoSource(s)}), en direct.`); api.panel.value = ''; seance.depuis = 0; A.launch(s.g, s.item, [], {cat: s.item.c}); }
+  api.open(); return true;
+}
+/** Une source tombe : la suivante prend le relais au même moment. Jamais de passage au direct sans accord. */
+function fail() {
+  const seance = S.value, api = lecteur.value, de = enCours(); if (!seance || !api || !de) return false;
+  const pos = api.at(); seance.coupees.add(de.item.id); noter(de);
+  const bons = trier(seance.l.filter(s => !seance.coupees.has(s.item.id) && (seance.mode === 'replay' ? instant(de, s, pos) != null : enDirect(s))));
+  for (const s of bons) if (passer(s, pos, `${de.nom} ne répond plus. Suite sur `)) return true;
+  if (seance.mode !== 'replay') return false;
+  api.why.value = 'Plus aucune chaîne à ce moment du match. Rien n’a été lancé en direct.'; api.stalled.value = false; api.state.value = 'failed'; return true;
+}
+/** Coupure en cours de replay : l'app rouvre d'abord la même chaîne ; à la deuxième en 90 s, on change de source. */
+function lost() { const s = S.value; if (!s || s.mode !== 'replay') return false; const t = Date.now(); s.pertes = [...s.pertes.filter(x => t - x < 9e4), t]; if (s.pertes.length < 2) return false; s.pertes = []; return fail(); }
+const short = fin => !!S.value && fin < sec() - 20 && fail();
+/** `true` : on demande avant de rejoindre le direct. */
+function guard(encore) { const s = S.value, api = lecteur.value; if (!cache() || s.mode !== 'replay' || sec() - api.at() < 90) { if (s) s.mode = 'direct'; return false; } demander(enCours()?.lecture.annonce ?? 0, () => { s.mode = 'direct'; encore(); }); return true; }
+/** « Qualité » pendant un replay : l'app repartirait en direct ; ici on garde l'instant. */
+function version(item) { const s = S.value, api = lecteur.value; if (!s || s.mode !== 'replay' || !api) return false; const x = s.l.find(y => y.item.id === item.id && !y.redif) ?? s.l.find(y => y.item.id === item.id); return !!x && passer(x, api.at()); }
+const attente = ms => (S.value ? Math.min(ms, 12000) : ms);
+/** Image figée douze secondes : la source est considérée comme tombée. On regarde la position : l'indicateur d'attente de l'app peut retomber alors que rien n'avance. */
+function battement() {
+  const s = S.value, api = lecteur.value, v = api?.video(); if (!s || !v || api.state.value !== 'on') { if (s) s.depuis = 0; return; }
+  const fige = !v.paused && !v.ended && !v.seeking && !document.hidden && s.vu === v.currentTime; s.vu = v.currentTime;
+  if (fige) { s.depuis ||= Date.now(); if (Date.now() - s.depuis > 12000) { s.depuis = 0; if (s.mode === 'replay' || !api.lower()) fail(); } } else s.depuis = 0;
+  if (s.mode === 'replay' && !v.paused && Date.now() - (s.note ?? 0) > 10000) { s.note = Date.now(); const id = A.playing.value.item.id; reprises.value = Object.fromEntries([...Object.entries(reprises.value).filter(([k, r]) => k !== s.cle && r.vu > sec() - 7 * JOUR).slice(-30), [s.cle, {pos: Math.floor(api.at()), id, vu: Math.floor(sec())}]]); garde('reprises:' + A.pid.value, reprises.value); }
+}
+
+/* --- Depuis le guide et le lecteur : le match d'un programme --- */
+function connu(q, item) {
+  if (!q || !prefs.value.cats || S.value) return null; for (const g of groupes.value) for (const l of [...g.membres, ...g.redifs]) if (Math.abs(l.de - q.from) < 60 && (chaines.value.get(l.ch) ?? l.c)?.v.some(i => i.id === item.id)) return g; return null;
+}
+const knows = (q, r) => !!prefs.value.cats && (!!connu(q, r.item) || !!lire(q, 'x'));
+function show(q, r) {
+  let g = connu(q, r.item);
+  if (!g) { const c = {cle: 'guide:' + r.item.id, g: r.g, nom: r.g.main.t, l: CODES[String(r.item.l).toUpperCase()] ?? langueCat(noms.value.get(r.item.c) ?? ''), v: r.g.all.filter(i => i.l === r.item.l)}, l = lire({...q}, c.cle); if (!l) return; l.c = c; extra.set(l.uid, l); tour.value++; g = groupes.value.find(x => [...x.membres, ...x.redifs].includes(l)); }
+  if (g) fiche.value = g.cle;
+}
+
+/* ================= Écrans : mêmes composants et mêmes classes que CSTV Web ================= */
+const bouton = (cl, texte, onClick, plus = {}) => h('button', {type: 'button', class: cl, onClick, ...plus}, texte);
+const bascule = (titre, aide, on, clic) => h('button', {type: 'button', class: 'set', role: 'switch', 'aria-checked': on, onClick: clic}, [h('span', {class: 'grow'}, [h('b', titre), aide && h('small', aide)]), h('i', {class: ['tgl', {on}]})]);
+const caseA = (on, titre, aide, clic, plus = {}) => h('button', {type: 'button', class: 'radio box', role: 'checkbox', 'aria-checked': on, onClick: clic, ...plus}, [h('i'), h('span', {class: 'grow'}, [h('b', titre), aide && h('small', aide)])]);
+const spoiler = () => bascule('Sans spoiler', prefs.value.spoil ? 'Titres qui racontent la fin masqués, direct après confirmation' : 'Les titres du guide s’affichent tels quels', prefs.value.spoil, () => regler({spoil: !prefs.value.spoil}));
+const sorte = g => { const t = [g.comp || g.sport, g.cat].filter(Boolean).join(' · '); return t && t[0].toUpperCase() + t.slice(1); };
+const quand = g => (g.debut <= now.value && g.fin > now.value ? `Depuis ${heure(g.debut)}` : `${A.day(g.debut, true)} ${heure(g.debut)}`);
+const pluriel = (n, m) => `${n.toLocaleString('fr-FR')} ${m}${n > 1 ? 's' : ''}`;
+
+function carte(g) {
+  const l = sourcesDe(g), ch = new Set(l.map(s => s.nom + s.l)), langs = [...new Set(l.map(s => s.l))].sort((a, b) => (b === prefs.value.langue) - (a === prefs.value.langue)).map(x => x || '?'), air = g.debut <= now.value && g.fin > now.value, rep = g.debut <= now.value && l.some(s => s.item.arch && depart(s) != null);
+  return h('button', {type: 'button', key: g.cle, class: 'b01-m', onClick: () => { fiche.value = g.cle; }}, [
+    h('span', {class: 'grow'}, [h('span', {class: 'b01-k'}, [air ? h('em', {class: 'onair'}, 'EN COURS') : null, h('span', {class: 'one'}, sorte(g) || 'Rencontre')]), h('b', {class: 'clip'}, g.titre), h('small', `${quand(g)} · ${pluriel(ch.size, 'chaîne')} · ${langs.slice(0, 4).join(' ')}${langs.length > 4 ? '…' : ''}`), g.doutes.length ? h('small', {class: 'b01-d'}, `${pluriel(g.doutes.length, 'diffusion')} à confirmer`) : null, air ? h('span', {class: 'bar'}, [h('i', {style: {width: Math.min(100, (now.value - g.debut) / (g.fin - g.debut) * 100) + '%'}})]) : null]),
+    rep ? h(A.Replay, {size: 18, class: 'b01-r', 'aria-label': 'Replay disponible'}) : null]);
+}
+function Matchs() {
+  const mot = V.ref(''), plus = V.ref({});
+  V.onMounted(() => { now.value = sec(); void lireGuides(); }); V.watch(A.playing, p => { if (!p) now.value = sec(); });
+  const section = (nom, cle, l, n = 20) => (l.length ? h('section', {key: cle, class: 'b01-s'}, [h('h2', nom), h('div', {class: 'b01-g'}, l.slice(0, plus.value[cle] ?? n).map(carte)), l.length > (plus.value[cle] ?? n) ? bouton('btn wide', `Voir plus (${l.length - (plus.value[cle] ?? n)})`, () => { plus.value = {...plus.value, [cle]: (plus.value[cle] ?? n) + 40}; }) : null]) : null);
+  return () => {
+    const p = prefs.value; if (!pret.value) return h('div', {class: 'b01'});
+    if (!p.cats) return h('div', {class: 'b01 b01-vide'}, [h('h2', 'Un match, toutes ses chaînes'), h('p', {class: 'dim'}, 'Les diffusions d’une même rencontre sont réunies à partir du guide de votre fournisseur. Vous la lancez en français, depuis le début, et si une chaîne tombe la suivante prend le relais au même moment.'), h('p', {class: 'dim small'}, 'Rien n’est demandé à votre fournisseur avant votre choix.'), A.demo.value ? h('p', {class: 'dim'}, 'La démo n’a pas de vrai guide : ajoutez votre fournisseur pour voir des matchs.') : bouton('btn main', 'Choisir mes catégories sport', () => { regle.value = true; })]);
+    const t = now.value, m = fold(mot.value), tous = groupes.value.filter(g => !m || fold(g.titre + ' ' + g.comp + ' ' + g.e.map(x => x.brut).join(' ')).includes(m)), suivi = g => g.e.some(x => p.suivis[x.cle]), e = etat.value;
+    const air = tous.filter(g => g.debut <= t && g.fin > t), venir = tous.filter(g => g.debut > t), revoir = tous.filter(g => g.fin <= t && sourcesDe(g).some(s => s.item.arch && depart(s) != null)).reverse(), eux = [...air, ...venir, ...revoir].filter(suivi), autres = l => l.filter(g => !suivi(g));
+    const langues = [...new Set([p.langue, 'FR', ...[...chaines.value.values()].map(c => c.l)])].filter(Boolean).sort((a, b) => (b === 'FR') - (a === 'FR') || nomLangue(a).localeCompare(nomLangue(b), 'fr')).map(l => [l, nomLangue(l)]);
+    return h('div', {class: 'b01'}, [
+      h('div', {class: 'b01-o'}, [h(A.Choice, {modelValue: p.langue, 'onUpdate:modelValue': l => regler({langue: l}), button: true, title: 'Commentaire', options: langues}, {default: ({now: n}) => h('span', {class: 'one'}, 'Commentaire : ' + n)}), bouton('btn', 'Catégories', () => { regle.value = true; }, {'aria-label': 'Choisir les catégories lues'})]),
+      spoiler(),
+      groupes.value.length > 8 || mot.value ? h('input', {class: 'b01-i', type: 'search', placeholder: 'Chercher une équipe ou une compétition', 'aria-label': 'Chercher une équipe ou une compétition', value: mot.value, onInput: x => { mot.value = x.target.value; }}) : null,
+      e.marche ? h('div', {class: 'b01-p', role: 'status'}, [h('span', {class: 'grow'}, `Lecture des programmes… ${e.fait} / ${e.total} chaînes`), bouton('btn', 'Arrêter', () => { arret = true; }), h('span', {class: 'bar'}, [h('i', {style: {width: e.fait / Math.max(1, e.total) * 100 + '%'}})])]) : null,
+      section('Vos équipes', 'eux', eux), section('En ce moment', 'air', autres(air), 30), section('À venir', 'venir', autres(venir)), section('À revoir', 'revoir', autres(revoir)),
+      !tous.length && !e.marche ? h('div', {class: 'b01-vide'}, [h('h2', m ? 'Aucun match trouvé' : 'Aucun match repéré'), h('p', {class: 'dim'}, m ? 'Essayez un autre nom.' : A.demo.value ? 'La démo n’a pas de vrai guide.' : e.total && e.vides === e.fait ? 'Votre fournisseur n’a envoyé aucun programme pour ces chaînes.' : `${pluriel(chaines.value.size, 'chaîne')} dans vos catégories. Leur guide n’annonce pas de rencontre avec deux camps nommés.`)]) : null,
+      !e.marche && !A.demo.value && aLire().length ? bouton('btn wide', `Lire ${pluriel(Math.min(aLire().length, A.direct.value ? 120 : 60), 'autre chaîne').replace('autre chaînes', 'autres chaînes')}`, () => void lireGuides()) : null,
+      groupes.value.length ? h('p', {class: 'dim b01-n'}, 'Rapprochement fait d’après les titres du guide. Un doute reste à part : ouvrez le match pour le trancher.') : null]);
+  };
+}
+/** Réglage : quelles catégories lire. */
+const Regle = {name: 'B01Regle', setup() {
+  const toutes = A.shown().filter(c => !ADULTE.test(c.n)), sport = toutes.filter(c => estSport(c.n)), fr = sport.filter(c => langueCat(c.n) === 'FR'), choix = V.ref(new Set(prefs.value.cats ?? (fr.length ? fr : sport.slice(0, 3)).map(c => c.id))), mot = V.ref(''), n = V.computed(() => chainesDe(A.groups(), choix.value, noms.value).size);
+  const flip = id => { const s = new Set(choix.value); s.has(id) ? s.delete(id) : s.add(id); choix.value = s; };
+  return () => {
+    const m = fold(mot.value), l = (m ? toutes.filter(c => fold(c.n).includes(m)) : [...toutes.filter(c => choix.value.has(c.id) && !estSport(c.n)), ...sport]);
+    return h(A.Sheet, {title: 'Catégories à lire', help: 'CSTV demande le guide de ces chaînes à votre fournisseur, deux à la fois, quand l’onglet Matchs est ouvert.', onClose: () => { regle.value = false; }}, {default: () => [
+      h('input', {class: 'b01-i', type: 'search', placeholder: 'Chercher dans toutes mes catégories', 'aria-label': 'Chercher une catégorie', value: mot.value, onInput: x => { mot.value = x.target.value; }}),
+      h('div', {class: 'b01-g un'}, l.slice(0, 80).map(c => caseA(choix.value.has(c.id), c.n, '', () => flip(c.id), {key: c.id}))),
+      l.length > 80 ? h('p', {class: 'dim small'}, `${l.length - 80} autres : précisez la recherche.`) : null, l.length ? null : h('p', {class: 'dim small'}, m ? 'Aucune catégorie ne correspond.' : 'Aucune catégorie sport reconnue : cherchez-la par son nom.'),
+      bouton('btn main wide b01-go', choix.value.size ? `Chercher les matchs · ${pluriel(n.value, 'chaîne')}` : 'Choisissez au moins une catégorie', () => { regler({cats: [...choix.value]}); regle.value = false; if (tab.value) void lireGuides(); }, {disabled: !choix.value.size})]});
+  };
+}};
+/** Fiche d'un match. */
+function Fiche(g) {
+  const l = sourcesDe(g), t = now.value, commence = l.some(s => s.lecture.de <= t), direct = trier(l.filter(enDirect)), replays = trier(l.filter(s => s.item.arch && depart(s) != null)), rep = reprises.value[g.cle], sp = prefs.value.spoil, reprise = rep && replays.length && rep.pos > g.debut + 60 ? rep : null;
+  const vues = trier([...l.reduce((m, s) => { const k = s.nom + '|' + s.l + '|' + s.item.q + '|' + s.lecture.de, o = m.get(k); if (!o || (!o.item.arch && s.item.arch)) m.set(k, s); return m; }, new Map()).values()]);
+  const etatDe = s => (s.lecture.de > t ? `À ${heure(s.lecture.de)}` : s.item.arch && depart(s) != null ? 'Depuis le début' : enDirect(s) ? 'Direct seulement' : 'Sans replay');
+  const chaine = x => (chaines.value.get(x.ch) ?? x.c)?.nom ?? '';
+  const pourquoi = x => h('ul', raisons(g.tete, x).map(r => h('li', [h('b', `${r[0]} : ${r[1]}. `), r[2]])));
+  return h(A.Sheet, {key: 'fiche', title: g.titre, over: [sorte(g), quand(g)].filter(Boolean).join(' · '), big: true, onClose: () => { fiche.value = null; }}, {default: () => [
+    h('div', {class: 'b01-a'}, [
+      reprise ? bouton('btn main wide', `Reprendre à ${A.span(reprise.pos - g.debut)} de jeu`, () => lancer(g, 'reprise')) : null,
+      replays.length ? bouton(['btn wide', {main: !reprise}], [h(A.Replay, {size: 18}), 'Depuis le début'], () => lancer(g, 'debut')) : null,
+      replays.length ? h('p', {class: 'dim small'}, `${replays[0].nom} · ${infoSource(replays[0])}${replays[0].l !== prefs.value.langue ? ` · pas de replay en ${nomLangue(prefs.value.langue).toLowerCase()}` : ''}`) : null,
+      direct.length ? bouton(['btn wide', {main: !replays.length}], 'Regarder le direct', () => lancer(g, 'direct')) : null,
+      !commence ? h('p', {class: 'dim'}, `Commence ${A.day(g.debut, true).toLowerCase()} à ${heure(g.debut)}.`) : !replays.length && !direct.length ? h('p', {class: 'dim'}, 'Aucune chaîne ne garde ce match en replay.') : !replays.length ? h('p', {class: 'dim small'}, 'Aucune chaîne ne propose de reprendre ce match au début.') : null]),
+    spoiler(),
+    h('h3', {class: 'b01-h'}, `Chaînes (${vues.length})`),
+    h('div', {class: 'b01-g un'}, vues.map(s => { const e = etatDe(s), clic = /début/.test(e) ? () => lancer(g, 'debut', s) : /Direct/.test(e) ? () => lancer(g, 'direct', s) : null; return h(clic ? 'button' : 'div', {key: s.id, class: 'b01-c', ...(clic && {type: 'button', onClick: clic})}, [h(A.Poster, {src: s.item.img || s.g.main.img, title: s.nom, logo: true, width: 185}), h('span', {class: 'grow'}, [h('b', {class: 'one'}, s.nom), h('small', [infoSource(s), s.redif ? `rediffusion ${A.day(s.lecture.de, true).toLowerCase()} ${heure(s.lecture.de)}` : '', s.item.arch ? `replay ${s.item.arch} j` : ''].filter(Boolean).join(' · ')), pannes[s.item.id] > sec() - JOUR ? h('small', {class: 'b01-d'}, 'A coupé récemment') : null]), h('span', {class: ['b01-e', {can: clic}]}, e)]); })),
+    ...g.doutes.map(x => h('div', {key: x.uid, class: 'b01-q'}, [h('b', 'Est-ce le même match ?'), h('p', `${chaine(x)} · ${heure(x.de)} · ${titreSur(x, sp)}`), pourquoi(x), h('div', {class: 'b01-2'}, [bouton('btn', 'Autre match', () => regler({choix: {...prefs.value.choix, [x.uid + '>' + g.cle]: 'non'}})), bouton('btn main', 'C’est ce match', () => regler({choix: {...prefs.value.choix, [x.uid + '>' + g.cle]: 'oui'}}))])])),
+    h('details', {class: 'b01-w'}, [h('summary', 'Pourquoi ce regroupement ?'), h('p', `Référence : ${chaine(g.tete)}, ${heure(g.tete.de)}, « ${titreSur(g.tete, sp)} ».`), ...[...g.membres, ...g.redifs].filter(x => x !== g.tete).map(x => h('div', {key: x.uid}, [h('p', [h('b', chaine(x)), ` · « ${titreSur(x, sp)} »${g.confirmes.includes(x.uid) ? ' · confirmé par vous' : ''}`]), pourquoi(x), g.confirmes.includes(x.uid) ? bouton('btn', 'Séparer', () => { const c = {...prefs.value.choix}; delete c[x.uid + '>' + g.cle]; regler({choix: c}); }) : null])), g.membres.length + g.redifs.length < 2 ? h('p', {class: 'dim'}, 'Une seule chaîne annonce ce match pour l’instant.') : null]),
+    h('div', {class: 'b01-2'}, g.e.map(x => { const on = !!prefs.value.suivis[x.cle]; return bouton(['chip', {on}], (on ? 'Suivi : ' : 'Suivre ') + x.nom, () => { const s = {...prefs.value.suivis}; if (on) delete s[x.cle]; else s[x.cle] = x.nom; regler({suivis: s}); }, {'aria-pressed': on, key: x.cle}); }))]});
+}
+function Global() {
+  const g = fiche.value && groupes.value.find(x => x.cle === fiche.value), q = question.value;
+  return [g ? Fiche(g) : null, regle.value ? h(Regle, {key: 'regle'}) : null,
+    q ? h(A.Sheet, {key: 'question', title: 'Passer au direct ?', center: true, onClose: () => { question.value = null; }}, {default: () => h('p', `Le match a commencé à ${heure(q.debut)}. L’image du direct peut montrer le score tout de suite.`), actions: () => [bouton('btn', 'Annuler', () => { question.value = null; }), bouton('btn main', 'Voir le direct', () => { question.value = null; q.oui(); })]}) : null];
+}
+/** Volet « Ce match » du lecteur. */
+function Panneau() {
+  const s = S.value, api = lecteur.value, ici = enCours(); if (!s || !api) return null; const replay = s.mode === 'replay', pos = api.at(), l = trier(s.l.filter(x => x === ici || (replay ? instant(ici, x, pos) != null : enDirect(x))));
+  return h('div', {class: 'b01-v', 'data-scroll': ''}, [h('p', {class: 'dim small'}, replay ? 'Une autre chaîne reprend au même moment du match.' : 'Autres chaînes en direct pour ce match.'),
+    ...l.map(x => h('button', {type: 'button', key: x.id, class: ['b01-c', {on: x === ici}], 'aria-current': x === ici ? 'true' : null, onClick: () => { if (x === ici) api.panel.value = ''; else if (!passer(x, api.at())) A.say('Ce moment n’est pas disponible sur cette chaîne.'); }}, [h('span', {class: 'grow'}, [h('b', {class: 'one'}, x.nom), h('small', infoSource(x) + (x.redif ? ' · rediffusion' : '')), s.coupees.has(x.item.id) ? h('small', {class: 'b01-d'}, 'A coupé pendant cette lecture') : null]), h('span', {class: ['b01-e', {can: x !== ici}]}, x === ici ? 'En cours' : 'Passer ici')])),
+    l.length < 2 ? h('p', {class: 'dim small'}, 'Aucune autre chaîne ne propose ce moment.') : null, spoiler()]);
+}
+/** Bouton du lecteur : le volet pendant une séance, sinon la fiche si le programme en cours est un match déjà réuni. */
+const tag = (item, prog) => (S.value ? 'Ce match' : A.playing.value && connu(prog, item) ? 'Toutes les chaînes' : '');
+const open = (item, prog) => { if (S.value) lecteur.value.panel.value = lecteur.value.panel.value === 'b01' ? '' : 'b01'; else { const g = connu(prog, item); if (g) { now.value = sec(); fiche.value = g.cle; } } };
+/** Onglet de « TV en direct » : une adresse, pour le retrouver après un rechargement. */
+const enter = part => { tab.value = part === 'matchs'; };
+const onglet = on => { if (on === tab.value) return; tab.value = on; if (on) A.swap('#/live/matchs'); else if (/^#\/live\/matchs/.test(location.hash)) A.swap('#/live'); };
+Object.assign(app, {init, wipe, enter, onglet, player, fail, lost, short, guard, version, attente, veil: (l, id) => (cache() || suivies.value.has(id) ? l.map(p => masque(p, id)) : l), one: masque, tag, open, knows, show});
+window.B01 = app;
+})();
