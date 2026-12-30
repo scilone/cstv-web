@@ -1,0 +1,40 @@
+/* CSTV Web BXX : seulement ce que CSTV Web n'a pas déjà. Couleurs, boutons, cartes et champs viennent de l'application. */
+.bxx{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}
+.bxx .card{background:var(--s3)}
+.bxx-p{color:var(--dim);font-size:14px;line-height:20px}.bxx-p b{color:var(--ink);font-weight:600}
+.bxx-err{color:#d9798a;font-size:14px;line-height:20px}
+.bxx-duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}.bxx-duo .btn{padding-inline:10px}
+.bxx-dem{outline:1px solid var(--accent)}
+.bxx-ass{display:grid;gap:18px}
+.bxx-qr{background:#fff;border-radius:8px;width:min(100%,264px);aspect-ratio:1;margin:auto}.bxx-qr svg{display:block;width:100%;height:100%;fill:#000}.bxx-qr.vide{background:var(--s4)}
+.bxx-champ,.bxx .field input{background:var(--s4);width:100%;min-height:48px;padding:0 14px;border:0;border-radius:8px;color:var(--ink);font-size:16px;font-weight:400}
+.bxx-champ:focus{outline:0;box-shadow:inset 0 0 0 3px #fff}
+.bxx-code{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.bxx-long{display:block;padding:12px;border-radius:8px;background:var(--s4);font:500 13px/19px ui-monospace,monospace;letter-spacing:0;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
+.bxx-hors{position:fixed;left:-999px;top:0;opacity:0}
+.bxx-qui b,.bxx-en b,.bxx-barre b{display:block;font-weight:600;line-height:20px}.bxx-qui small,.bxx-en small,.bxx-barre small{display:block;color:var(--dim);font-size:12px;line-height:18px}
+.bxx-en b{font:700 18px/24px Bricolage,sans-serif;display:-webkit-box}
+.bxx-qui .ok{color:#8fd6a8}.bxx-qui .ko{color:#d9798a}.bxx-qui svg{flex:none}
+.bxx-img{position:relative;display:grid;place-items:center;flex:none;width:56px;height:80px;border-radius:6px;overflow:hidden;background:var(--s4);color:var(--dim)}
+.bxx-img.live{width:72px;height:52px}.bxx-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:var(--s4)}.bxx-img.live img{object-fit:contain}
+.bxx-file .bxx-img,.bxx-barre .bxx-img{width:36px;height:52px}.bxx-file{gap:4px}.bxx-file b{font-size:14px;font-weight:600;line-height:20px;margin-left:8px}.bxx-file .icon{width:44px}
+.bxx .icon:disabled,.bxx-rond:disabled,.bxx-barre .icon:disabled{opacity:.35;cursor:default}
+.bxx-pos{width:100%;height:32px;margin:0;accent-color:var(--accent)}.bxx-temps .row{font-size:12px;line-height:16px;color:var(--dim)}
+.bxx-cmd{display:flex;justify-content:center;align-items:center;gap:20px}
+.bxx-rond{position:relative;display:grid;place-items:center;width:56px;height:56px;border-radius:50%}.bxx-rond.main{width:68px;height:68px;background:var(--ink);color:#0b0b10}
+.bxx-rond i{position:absolute;bottom:2px;font:700 11px/12px Hanken}
+.bxx .set:disabled{opacity:.5}
+.bxx-porte em{color:#8fd6a8}
+.bxx-fiche .btn{flex:1;padding-inline:10px;min-height:48px;min-width:0}.bxx-fiche span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bxx-pan{position:fixed;inset:0 0 0 auto;margin:0;width:min(400px,100vw);max-width:none;height:100dvh;max-height:none;padding:0;border:0;background:#0f0f13f7;color:var(--ink);overflow:auto;user-select:text;-webkit-user-select:text}
+.bxx-pan::backdrop{background:#0006}
+.bxx-corps{display:grid;gap:14px;align-content:start;padding:calc(12px + var(--top)) calc(16px + env(safe-area-inset-right)) 24px 16px}
+.bxx-corps .card{background:var(--s3)}.bxx-corps header h2{font:700 18px/24px Hanken}.bxx-corps header{min-height:48px;gap:4px}
+.bxx-corps .bxx-champ,.bxx-corps .field input{background:var(--s4);border:0;border-radius:8px;min-height:48px;padding:0 14px;width:100%}
+.bxx-barre{position:fixed;z-index:29;left:14px;right:14px;bottom:calc(92px + env(safe-area-inset-bottom)*.5);max-width:480px;margin:auto;display:flex;align-items:center;gap:4px;padding:6px 8px;border-radius:14px;background:#1e1e24f2;border:1px solid #ffffff1a;box-shadow:0 8px 24px #0008}
+.bxx-barre .row{gap:12px}
+body.bxx-mini #main{padding-bottom:80px}body.bxx-mini .toast{bottom:calc(var(--nav) + 84px)!important}
+@media (orientation:portrait) and (max-width:899px){.bxx-pan{inset:auto 0 0;width:100vw;height:auto;max-height:86dvh;border-radius:16px 16px 0 0;background:var(--s2)}.bxx-corps{padding-top:8px;padding-bottom:calc(24px + env(safe-area-inset-bottom))}}
+@media (min-width:640px){.bxx .bxx-ass{grid-template-columns:240px minmax(0,1fr)}.bxx .bxx-qr{margin:0}}
+@media (min-width:900px){.bxx-barre{left:auto;right:24px;bottom:24px;width:380px}}
+@media (max-height:560px) and (orientation:landscape){.bxx-corps .bxx-qr{width:min(100%,200px)}}
