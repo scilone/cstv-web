@@ -1,5 +1,5 @@
 /* CSTV Intelligence, greffée dans le miroir bxx/. Deux parties : le moteur (pur, testable) et les vues.
-   Rien n'est écrit dans la base de l'app. Tout ce qui est propre à cette fonction vit dans « cstv-bxx-web ». */
+   Rien n'est écrit dans la base de l'app. Tout ce qui est propre à cette fonction vit dans « cstv-bxx3-web ». */
 (function (racine) {
 'use strict';
 const JOUR = 864e5, MIN = 6e4;
@@ -171,7 +171,7 @@ const moteur = {MODES, TRANCHES, contexte, tranche, seriesAbandons, proximite, c
 if (typeof module === 'object' && module.exports) { module.exports = moteur; return; }
 
 /* ================= Stockage : base séparée, créée au premier réglage seulement ================= */
-const BASE = 'cstv-bxx-web'; let base = null, file = Promise.resolve();
+const BASE = 'cstv-bxx3-web'; let base = null, file = Promise.resolve();
 const existe = async () => { try { return !!base || (await indexedDB.databases()).some(d => d.name === BASE); } catch { return true; } };
 const ouvre = () => base ??= new Promise((ok, non) => { const q = indexedDB.open(BASE, 1); q.onupgradeneeded = () => q.result.createObjectStore('data'); q.onsuccess = () => { q.result.onversionchange = () => { q.result.close(); base = null; }; ok(q.result); }; q.onerror = () => { base = null; non(q.error); }; });
 const table = async (mode, f) => { const db = await ouvre(); return new Promise((ok, non) => { const t = db.transaction('data', mode), r = f(t.objectStore('data')); t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => non(t.error); }); };
