@@ -1,0 +1,10 @@
+Logiciels libres utilisés par CSTV Web
+
+mediabunny, @mediabunny/ac3, @mediabunny/flac-encoder  MPL-2.0       https://github.com/Vanilagy/mediabunny
+FFmpeg (décodeurs AC-3 et E-AC-3, en WebAssembly)        LGPL-2.1+     https://ffmpeg.org
+libFLAC (encodeur FLAC, en WebAssembly)                 BSD-3-Clause  https://github.com/xiph/flac
+hls.js, mpegts.js                                       Apache-2.0    https://github.com/video-dev/hls.js  https://github.com/xqq/mpegts.js
+Vue                                                     MIT           https://github.com/vuejs/core
+lucide                                                  ISC           https://lucide.dev
+noble, hpke-js                                          MIT           https://github.com/paulmillr  https://github.com/dajiaji/hpke-js
+Emoji 16.0 (emoji-test.txt)                             Unicode-3.0   https://www.unicode.org/license.txt
