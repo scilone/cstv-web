@@ -58,8 +58,9 @@ function camps(texte) {
   }
   return null;
 }
-/** Lit un programme. `null` : ce n'est pas une rencontre, ou c'est un résumé, qui raconterait le score. */
-function lire(p, ch) {
+/** Lit un programme. `null` : ce n'est pas une rencontre, ou c'est un résumé, qui raconterait le score.
+ * `strict` : chaîne qui n'est pas de sport ; un film « X contre Y » n'y devient pas un match. */
+function lire(p, ch, strict = false) {
   const duree = p.to - p.from; if (!(duree >= 2400 && duree <= 25200)) return null;
   const titre = String(p.t ?? ''), ft = fold(titre), resume = String(p.plot ?? '').slice(0, 220), tout = ft + ' ' + fold(resume);
   if (RESUME.test(ft) || /\b(avant|apres|pre|post) match\b/.test(ft)) return null;
@@ -68,6 +69,7 @@ function lire(p, ch) {
   if (!r) return null;
   const e = r.c.map(equipe), sur = comp || sport || e.every(x => x.connu) || (e.some(x => x.connu) && duree >= 4500);
   if ((!r.fort && !sur) || e[0].cle === e[1].cle) return null;
+  if (strict && !comp && !sport && (!e.every(x => x.connu) || MAG.test(tout))) return null;
   // « Coup d'envoi à 21h » dans la description vaut mieux que l'heure du programme, qui compte l'avant-match.
   const ce = fold(resume).match(/coup d envoi (?:a |prevu a )?(\d{1,2})(?: ?h ?| )(\d\d)?/); let annonce = p.from, precis = false;
   if (ce) { const d = new Date(p.from * 1000); d.setHours(+ce[1], +(ce[2] ?? 0), 0, 0); const x = d.getTime() / 1000; if (x >= p.from && x <= p.from + 5400) { annonce = x; precis = true; } }
@@ -139,6 +141,9 @@ const PAYS = [['FR', /\b(france|francais|francaises?|french)\b/], ['EN', /\b(uk|
 const langueCat = n => { const f = fold(n), m = f.split(' ')[0].toUpperCase(); return CODES[m] ?? PAYS.find(p => p[1].test(f))?.[0] ?? ''; };
 const LANGUES = {FR: 'Français', EN: 'Anglais', ES: 'Espagnol', DE: 'Allemand', IT: 'Italien', PT: 'Portugais', NL: 'Néerlandais', AR: 'Arabe', TR: 'Turc', PL: 'Polonais', RO: 'Roumain', RU: 'Russe', BE: 'Belgique', CH: 'Suisse', CA: 'Canada', MULTI: 'Multilingue', VO: 'Version originale', '': 'Langue non précisée'};
 const nomLangue = l => LANGUES[l] ?? l;
+/** Ce que l'on sait vraiment : la langue annoncée par le nom de la chaîne ou de sa catégorie, pas celle du son. */
+const CHAINES = {FR: 'française', EN: 'anglaise', ES: 'espagnole', DE: 'allemande', IT: 'italienne', PT: 'portugaise', NL: 'néerlandaise', AR: 'arabe', TR: 'turque', PL: 'polonaise', RO: 'roumaine', RU: 'russe', BE: 'belge', CH: 'suisse', CA: 'canadienne', MULTI: 'multilingue', VO: 'en version originale'};
+const langueChaine = l => (!l ? 'chaîne de langue inconnue' : CHAINES[l] ? 'chaîne ' + CHAINES[l] : 'chaîne ' + l);
 const estSport = n => SPORT.test(fold(n)) && !ADULTE.test(n);
 /** Une chaîne par nom et par langue ; ses variantes (4K, FHD…) partagent le même programme. */
 function chainesDe(groupes, cats, noms) {
@@ -146,7 +151,8 @@ function chainesDe(groupes, cats, noms) {
   for (const g of groupes) for (const i of g.all) {
     if (!cats.has(i.c) || i.adult || ADULTE.test(i.t) || ADULTE.test(noms.get(i.c) ?? '') || INTERTITRE.test(i.t)) continue;
     const l = CODES[String(i.l).toUpperCase()] ?? (i.l ? String(i.l).toUpperCase() : langues.get(i.c)), cle = g.f + '|' + l, c = m.get(cle);
-    if (c) c.v.push(i); else m.set(cle, {cle, g, nom: g.main.t, l, v: [i]});
+    const sport = estSport(noms.get(i.c) ?? '') || estSport(g.main.t);
+    if (c) { c.v.push(i); c.sport ||= sport; } else m.set(cle, {cle, g, nom: g.main.t, l, sport, v: [i]});
   }
   return m;
 }
@@ -155,7 +161,7 @@ function chainesDe(groupes, cats, noms) {
 const PRIORITES = {
   equilibre: ['Équilibre', 'La langue d’abord, puis la stabilité et l’image', [45, 35, 20]],
   stable: ['Stabilité', 'Les chaînes qui ont le moins coupé chez vous', [35, 52, 13]],
-  image: ['Image', 'La meilleure définition, à langue égale', [40, 14, 46]],
+  image: ['Qualité d’image', 'La meilleure définition, à langue égale', [40, 14, 46]],
 };
 const RANG = ['SD', '', 'HD', 'HEVC', 'FHD', '3D', 'HDR', '4K'];
 const NETTETE = {'4K': 1, HDR: .95, FHD: .85, HEVC: .8, HD: .65, '3D': .6, '': .5, SD: .3};
@@ -186,28 +192,33 @@ const garde = (k, v) => { const x = JSON.parse(JSON.stringify(v)); return ecrit 
 
 /* ================= Branchement sur l'application ================= */
 let V, A, h;
-const NEUF = () => ({cats: null, langue: 'FR', priorite: 'equilibre', spoil: true, accueil: true, suivis: {}, choix: {}});
-let tab, vue, prefs, now, tour, fiche, regle, question, S, lecteur, etat, reprises, pret, qualite;
-let guide = {}, chaines, groupes, noms, suivies; const extra = new Map();
+/** `caches` : sports (« tennis ») et compétitions (« football|Ligue 2 ») que l'on ne veut pas voir. */
+const NEUF = () => ({cats: null, langue: 'FR', priorite: 'equilibre', spoil: true, accueil: true, suivis: {}, choix: {}, caches: []});
+let tab, vue, prefs, now, tour, fiche, regle, filtre, question, S, lecteur, etat, reprises, pret, qualite;
+let guide = {}, chaines, groupes, dispo, visibles, lues, noms, suivies; const extra = new Map();
 const app = {};
 function init(outils, a) {
   V = outils; A = a; h = V.h; const {ref, shallowRef, computed, watch} = V;
-  tab = ref(false); vue = ref(''); prefs = ref(NEUF()); now = ref(sec()); tour = ref(0); fiche = ref(null); regle = ref(false); question = ref(null); S = shallowRef(null); lecteur = shallowRef(null);
+  tab = ref(false); vue = ref(''); prefs = ref(NEUF()); now = ref(sec()); tour = ref(0); fiche = ref(null); regle = ref(false); filtre = ref(false); question = ref(null); S = shallowRef(null); lecteur = shallowRef(null);
   etat = ref({fait: 0, total: 0, marche: false, vides: 0}); reprises = ref({}); pret = ref(false); qualite = ref({mesures: {}, pannes: {}});
   noms = computed(() => new Map(A.cats().map(c => [c.id, c.n])));
-  chaines = computed(() => (prefs.value.cats ? chainesDe(A.groups(), new Set(prefs.value.cats), noms.value) : new Map()));
+  // Une catégorie masquée depuis dans CSTV n'est plus lue.
+  lues = computed(() => { const on = new Set(A.shown().map(c => c.id)); return (prefs.value.cats ?? []).filter(id => on.has(id)); });
+  chaines = computed(() => (prefs.value.cats ? chainesDe(A.groups(), new Set(lues.value), noms.value) : new Map()));
   suivies = computed(() => new Set(prefs.value.cats && prefs.value.spoil ? [...chaines.value.values()].flatMap(c => c.v.map(i => i.id)) : []));
   const lectures = computed(() => {
     tour.value; const out = [], m = chaines.value, vus = new Set();
-    for (const [cle, c] of Object.entries(guide)) if (m.has(cle)) for (const l of c.lus ??= c.l.map(p => lire(p, cle)).filter(Boolean)) { out.push(l); vus.add(l.uid); }
+    for (const [cle, c] of Object.entries(guide)) if (m.has(cle)) for (const l of c.lus ??= c.l.map(p => lire(p, cle, !m.get(cle).sport)).filter(Boolean)) { out.push(l); vus.add(l.uid); }
     for (const l of extra.values()) if (!vus.has(l.uid)) out.push(l);
     return out;
   });
   groupes = computed(() => { const t = sec(); return prefs.value.cats ? regrouper(lectures.value.filter(l => l.a > t - 4 * JOUR && l.de < t + 3 * JOUR), prefs.value.choix) : []; });
+  dispo = computed(() => groupes.value.filter(g => g.fin > now.value || rejouable(g)));
+  visibles = computed(() => dispo.value.filter(g => !cachee(g)));
   watch([A.ready, A.pid], () => { if (A.ready.value) void charge(); }, {immediate: true});
   // La séance s'arrête avec le lecteur, ou dès qu'on part sur une chaîne étrangère au match.
   watch(A.playing, p => { const s = S.value; if (!p) { lecteur.value = null; S.value = null; now.value = sec(); } else if (s && !s.l.some(x => x.item.id === p.item.id || x.g.key === p.g.key)) S.value = null; });
-  app.Page = V.define({name: 'SportPage', setup: Page}); app.Rail = V.define({name: 'SportRail', setup: () => Rail});
+  app.Page = V.define({name: 'SportPage', setup: Page}); app.Rail = V.define({name: 'SportRail', setup: () => Rail}); app.Reglages = V.define({name: 'SportReglages', setup: () => Reglages});
   app.Global = V.define({name: 'SportGlobal', setup: () => Global}); app.Panneau = V.define({name: 'SportPanneau', setup: () => Panneau});
   app.tab = tab; app.seance = S;
   setInterval(() => { if (prefs.value.cats && !document.hidden) now.value = sec(); }, 15000);
@@ -217,7 +228,7 @@ let charge_ = 0;
 async function charge() {
   const n = ++charge_, id = A.pid.value;
   // Rien du profil précédent ne reste à l'écran pendant la lecture.
-  pret.value = false; fiche.value = null; regle.value = false; vue.value = ''; prefs.value = NEUF(); reprises.value = {}; extra.clear();
+  pret.value = false; fiche.value = null; regle.value = false; filtre.value = false; vue.value = ''; prefs.value = NEUF(); reprises.value = {}; extra.clear();
   const [p, r, g, q] = await Promise.all([lis('prefs:' + id), lis('reprises:' + id), lis('guide'), lis('qualite')]).catch(() => []);
   if (n !== charge_) return;
   prefs.value = {...NEUF(), ...p}; reprises.value = r ?? {}; if (!Object.keys(guide).length) guide = g ?? {}; if (q) qualite.value = {mesures: {}, pannes: {}, ...q};
@@ -245,7 +256,7 @@ async function lireGuides() {
       while (!arret && (A.playing.value || document.hidden || !tab.value)) { if (!tab.value && !A.playing.value) arret = true; else await pause(700); }
       if (arret || A.pid.value !== qui) break;
       const v = [...c.v].sort((a, b) => (b.arch ?? 0) - (a.arch ?? 0)), l = await A.agenda(v[0].id).then(l => (l.length || !v[1] ? l : A.agenda(v[1].id))).catch(() => []), t = sec();
-      const lus = l.filter(p => p.to > t - 4 * JOUR && p.from < t + 3 * JOUR).map(p => ({t: String(p.t).slice(0, 200), plot: String(p.plot ?? '').slice(0, 220), from: p.from, to: p.to, ...(p.arch && {arch: true})})).map(p => lire(p, c.cle)).filter(Boolean);
+      const lus = l.filter(p => p.to > t - 4 * JOUR && p.from < t + 3 * JOUR).map(p => ({t: String(p.t).slice(0, 200), plot: String(p.plot ?? '').slice(0, 220), from: p.from, to: p.to, ...(p.arch && {arch: true})})).map(p => lire(p, c.cle, !c.sport)).filter(Boolean);
       guide[c.cle] = {lu: t, l: lus.map(x => x.p), lus}; etat.value = {...etat.value, fait: etat.value.fait + 1, vides: etat.value.vides + !l.length};
       if (Date.now() - depuis > 700) { depuis = Date.now(); tour.value++; }
       if (etat.value.fait % 25 === 0) sauver();
@@ -276,7 +287,7 @@ function instant(de, vers, pos) {
   return !vers.item.arch || x < t - vers.item.arch * JOUR + 60 || x > Math.min(t - 20, vers.lecture.a + 600) || depart(vers) == null ? null : x;
 }
 const progSur = s => ({t: prefs.value.spoil ? s.lecture.e.map(x => x.nom).join(' – ') : s.prog.t, plot: '', from: s.prog.from, to: s.prog.to, arch: s.prog.arch});
-const infoSource = s => [nomLangue(s.l), s.item.q].filter(Boolean).join(' · ');
+const infoSource = s => [langueChaine(s.l), s.item.q === 'FHD' ? 'Full HD' : s.item.q].filter(Boolean).join(' · '), maj = t => t[0].toUpperCase() + t.slice(1);
 const mesure = s => { const m = qualite.value.mesures[s.item.id]; return qualite.value.pannes[s.item.id] > sec() - JOUR ? 'a coupé récemment' : !m?.n ? 'jamais testée ici' : m.ok < m.n ? `${m.n - m.ok} échec${m.n - m.ok > 1 ? 's' : ''} sur ${m.n} lectures` : m.coup ? `${m.coup} coupure${m.coup > 1 ? 's' : ''} chez vous` : 'aucune coupure chez vous'; };
 
 /** Lance le match. `quoi` : 'debut', 'reprise' ou 'direct'. */
@@ -363,7 +374,7 @@ function battement() {
 /* --- Depuis le guide et le lecteur : le match d'un programme --- */
 const memeProg = (l, q, item) => Math.abs(l.de - q.from) < 60 && (chaines.value.get(l.ch) ?? l.c)?.v.some(i => i.id === item.id);
 function connu(q, item) { if (!q || !prefs.value.cats || S.value) return null; for (const g of groupes.value) if ([...g.membres, ...g.redifs].some(l => memeProg(l, q, item))) return g; return null; }
-const knows = (q, r) => !!prefs.value.cats && (!!connu(q, r.item) || !!lire(q, 'x'));
+const knows = (q, r) => !!prefs.value.cats && (!!connu(q, r.item) || !!lire(q, 'x', !estSport(r.g.main.t) && !estSport(noms.value.get(r.item.c) ?? '')));
 function show(q, r) {
   let g = connu(q, r.item);
   if (!g) { const c = {cle: 'guide:' + r.item.id, g: r.g, nom: r.g.main.t, l: CODES[String(r.item.l).toUpperCase()] ?? langueCat(noms.value.get(r.item.c) ?? ''), v: r.g.all.filter(i => i.l === r.item.l)}, l = lire({...q}, c.cle); if (!l) return; l.c = c; extra.set(l.uid, l); tour.value++; g = groupes.value.find(x => [...x.membres, ...x.redifs].includes(l)); }
@@ -378,102 +389,249 @@ const onglet = on => { if (on === tab.value) return; tab.value = on; if (on) A.s
 
 /* ================= Écrans : mêmes composants et mêmes classes que CSTV Web ================= */
 const bouton = (cl, texte, onClick, plus = {}) => h('button', {type: 'button', class: cl, onClick, ...plus}, texte);
+const icone = (n, size = 20, plus = {}) => h(A.icons[n], {size, 'aria-hidden': 'true', ...plus});
 const bascule = (titre, aide, on, clic) => h('button', {type: 'button', class: 'set', role: 'switch', 'aria-checked': on, onClick: clic}, [h('span', {class: 'grow'}, [h('b', titre), h('small', aide)]), h('i', {class: ['tgl', {on}]})]);
-const caseA = (on, titre, clic, key) => h('button', {type: 'button', key, class: 'radio box', role: 'checkbox', 'aria-checked': on, onClick: clic}, [h('i'), h('span', {class: 'grow'}, [h('b', titre)])]);
-const suspense = () => bascule('Sans spoiler', prefs.value.spoil ? 'Titres qui racontent la fin masqués, direct après confirmation' : 'Les titres du guide s’affichent tels quels', prefs.value.spoil, () => regler({spoil: !prefs.value.spoil}));
-const choisir = (cle, titre, options, prefixe, aide) => h(A.Choice, {modelValue: prefs.value[cle], 'onUpdate:modelValue': x => regler({[cle]: x}), button: true, title: titre, help: aide, options}, {default: ({now: n}) => h('span', {class: 'one'}, prefixe + n)});
-const sorte = g => { const t = [g.comp || g.sport, g.cat].filter(Boolean).join(' · '); return (t && t[0].toUpperCase() + t.slice(1)) || 'Rencontre'; };
-const ouvert = g => g.debut <= now.value && g.fin > now.value;
-const quand = g => (ouvert(g) ? `Depuis ${heure(g.debut)}` : `${A.day(g.debut, true)} ${heure(g.debut)}`);
+const caseA = (on, titre, clic, key, fin) => h('button', {type: 'button', key, class: 'radio box', role: 'checkbox', 'aria-checked': on, onClick: clic}, [h('i'), h('span', {class: 'grow'}, [h('b', titre)]), fin ? h('small', fin) : null]);
+const ligneSet = (titre, aide, valeur, clic) => h('button', {type: 'button', class: 'set', onClick: clic}, [h('span', {class: 'grow'}, [h('b', titre), h('small', aide)]), h('em', valeur), icone('next', 24)]);
 const pluriel = (n, m) => `${n.toLocaleString('fr-FR')} ${m}${n > 1 ? 's' : ''}`;
-const suivi = g => g.e.some(x => prefs.value.suivis[x.cle]);
+const ouvert = g => g.debut <= now.value && g.fin > now.value;
 const rejouable = g => g.debut <= now.value && sourcesDe(g).some(garder);
 /** La diffusion proposée d'office, celle que lancera le bouton principal. */
 const tete = g => { const l = sourcesDe(g), r = trier(l.filter(garder)), d = trier(l.filter(enDirect)); return g.debut > now.value ? trier(l)[0] : r[0] ?? d[0]; };
+const sorte = g => maj([g.comp || g.sport, g.cat].filter(Boolean).join(' · ') || 'Rencontre');
+const horaire = g => `${heure(g.debut)} – ${heure(g.fin)}`;
+const jourLong = t => { const j = A.day(t, true), d = new Date(t * 1000).toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'}); return /^(Aujourd|Hier)/.test(j) ? j : j === 'Demain' ? `Demain, ${d}` : maj(d); };
+/** Position gardée, sauf au tout début ou une fois le match fini. */
+const reprise = g => { const r = reprises.value[g.cle]; return r && r.pos > g.debut + 60 && r.pos < g.fin - 300 ? r : null; };
 
-function carte(g, classe = '') {
-  const s = tete(g), n = new Set(sourcesDe(g).map(x => x.nom + x.l)).size, air = ouvert(g), rep = rejouable(g);
-  return h('button', {type: 'button', key: g.cle, class: ['sp-m', classe], 'aria-label': `${g.titre}, ${sorte(g)}, ${quand(g)}`, onClick: () => { fiche.value = g.cle; }}, [
-    h('span', {class: 'grow'}, [
-      h('span', {class: 'sp-k'}, [air ? h('em', {class: 'onair'}, 'EN DIRECT') : null, h('span', {class: 'one'}, [sorte(g), ' · ', quand(g)])]),
-      h('b', {class: 'clip'}, g.titre),
-      h('small', {class: 'one'}, s ? `${s.nom} · ${[s.l, s.item.q].filter(Boolean).join(' ')}${n > 1 ? ` · ${pluriel(n, 'chaîne')}` : ''}` : pluriel(n, 'chaîne')),
-      g.doutes.length ? h('small', {class: 'sp-d'}, `${pluriel(g.doutes.length, 'diffusion')} à confirmer`) : null,
-      air ? h('span', {class: 'bar'}, [h('i', {style: {width: Math.min(100, (now.value - g.debut) / (g.fin - g.debut) * 100) + '%'}})]) : null]),
-    rep ? h(A.Replay, {size: 18, class: 'sp-r', 'aria-label': 'Depuis le début'}) : null]);
+/* --- Ce qui m'intéresse : un sport entier, ou une compétition --- */
+const cleSport = s => s || '?', cleComp = g => cleSport(g.sport) + '|' + (g.comp ?? '');
+const cachee = g => { const c = prefs.value.caches; return c.length > 0 && (c.includes(cleSport(g.sport)) || c.includes(cleComp(g))); };
+const basculer = k => { const c = prefs.value.caches; regler({caches: c.includes(k) ? c.filter(x => x !== k) : [...c, k]}); };
+
+/* --- Suivre une équipe, dans son sport (Toulouse au rugby n'est pas Toulouse au football), ou une compétition --- */
+const cleEquipe = (x, sport) => Object.keys(prefs.value.suivis).find(k => { const [c, s = ''] = k.split('@'); return c === x.cle && (!s || !sport || s === sport); });
+const suivi = g => Object.keys(prefs.value.suivis).length > 0 && (!!prefs.value.suivis['comp:' + cleComp(g)] || g.e.some(x => cleEquipe(x, g.sport)));
+const suivre = (k, nom) => { const s = {...prefs.value.suivis}; if (s[k]) delete s[k]; else s[k] = nom; regler({suivis: s}); };
+const suivreEquipe = (x, sport) => suivre(cleEquipe(x, sport) ?? x.cle + '@' + (sport ?? ''), x.nom);
+
+/* --- Dessins : pas d'écusson, le guide n'en fournit pas. Un terrain par sport, le logo de la chaîne --- */
+const TRAITS = {
+  football: '<circle cx="12" cy="12" r="9"/><path d="M12 8l3.8 2.8-1.5 4.4H9.7l-1.5-4.4zM12 8V3.200M15.800 10.800l4.700-1.500M14.300 15.200l2.900 4M9.700 15.200l-2.900 4M8.200 10.800L3.500 9.300"/>',
+  rugby: '<path d="M4 20C2 11 11 2 20 4c2 9-7 18-16 16z"/><path d="M8 16l8-8M9.500 11.500l3 3M11.500 9.500l3 3"/>',
+  'football américain': '<path d="M4 20C2 11 11 2 20 4c2 9-7 18-16 16z"/><path d="M8 16l8-8M9.500 11.500l3 3M11.500 9.500l3 3"/>',
+  basket: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.600 5.600c4 3.500 4 9.300 0 12.800M18.400 5.600c-4 3.500-4 9.300 0 12.800"/>',
+  tennis: '<circle cx="12" cy="12" r="9"/><path d="M4.500 7c4.500 1 6 5.500 4.500 12.500M19.500 17c-4.500-1-6-5.500-4.500-12.500"/>',
+  handball: '<circle cx="12" cy="12" r="9"/><path d="M12 3c3 4 3 14 0 18M4 8c5 3 11 3 16 0M4 16c5-3 11-3 16 0"/>',
+  volley: '<circle cx="12" cy="12" r="9"/><path d="M12 12c0-4 2-7 5-8M12 12c3.500 2 7 2 9 0M12 12c-3.500 2-5 5-4.500 8M12 12C8.500 10 5 10 3.500 12"/>',
+  baseball: '<circle cx="12" cy="12" r="9"/><path d="M6 5.500c3 4 3 9 0 13M18 5.500c-3 4-3 9 0 13"/>',
+  hockey: '<path d="M18 3l-6 14c-.6 1.500-1.600 2-3 2H4v-3.500h5M20 20h-4"/>',
+  '': '<path d="M12 3.500l2.600 5.300 5.900.9-4.300 4.100 1 5.800-5.200-2.700-5.200 2.700 1-5.800L3.500 9.700l5.900-.9z"/>',
+};
+const picto = (sport, size = 14) => h('svg', {class: 'sp-ic', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', innerHTML: TRAITS[sport] ?? TRAITS['']});
+const SOLS = {football: ['#1c6b48', '#175c3d'], rugby: ['#2d6b35', '#265c2d'], 'football américain': ['#2a6440', '#235637'], baseball: ['#3a6a3a', '#315b31'], basket: ['#a3673a', '#98602f'], tennis: ['#b0573a', '#a54f33'], handball: ['#2f5f8f', '#295580'], volley: ['#b0703a', '#a56733'], hockey: ['#5d7f99', '#55768f'], '': ['#3a3266', '#332c5b']};
+const LIGNES = {
+  football: '<path d="M179 0V200M0 28H46V172H0M358 28H312V172H358"/><circle cx="179" cy="100" r="50"/>',
+  rugby: '<path d="M179 0V200M36 0V200M322 0V200"/><path stroke-dasharray="12 10" d="M107 0V200M143 0V200M215 0V200M251 0V200"/>',
+  'football américain': '<path d="M36 0V200M72 0V200M107 0V200M143 0V200M179 0V200M215 0V200M251 0V200M286 0V200M322 0V200"/>',
+  baseball: '<path d="M179 190L89 100l90-90 90 90zM179 190L20 31M179 190L338 31"/>',
+  basket: '<path d="M179 0V200M0 62H72V138H0M358 62H286V138H358"/><circle cx="179" cy="100" r="38"/>',
+  tennis: '<path d="M179 0V200M36 34H322V166H36zM36 56H322M36 144H322M107 56V144M251 56V144M107 100H251"/>',
+  handball: '<path d="M179 0V200M0 40a62 62 0 0 1 0 120M358 40a62 62 0 0 0 0 120"/>',
+  volley: '<path d="M179 0V200M36 34H322V166H36zM131 34V166M227 34V166"/>',
+  hockey: '<path d="M179 0V200M125 0V200M233 0V200"/><circle cx="179" cy="100" r="36"/><circle cx="62" cy="55" r="24"/><circle cx="62" cy="145" r="24"/><circle cx="296" cy="55" r="24"/><circle cx="296" cy="145" r="24"/>',
+  '': '<circle cx="179" cy="100" r="60"/><circle cx="179" cy="100" r="110"/>',
+};
+const terrain = sport => { const [a, b] = SOLS[sport] ?? SOLS['']; return h('svg', {class: 'sp-f', viewBox: '0 0 358 200', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true', innerHTML: `<rect width="358" height="200" fill="${a}"/>${[0, 2, 4, 6].map(k => `<rect x="${k * 44.75}" width="44.75" height="200" fill="${b}"/>`).join('')}<g fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="2.500">${LIGNES[sport] ?? LIGNES['']}</g>`}); };
+const logo = s => h(A.Poster, {src: s?.item.img || s?.g.main.img || '', title: s?.nom ?? '', logo: true, width: 185});
+const avance = (g, pos = now.value) => h('span', {class: 'bar'}, [h('i', {style: {width: Math.max(0, Math.min(100, (pos - g.debut) / (g.fin - g.debut) * 100)) + '%'}})]);
+const voir = g => { fiche.value = g.cle; };
+
+/** Une ligne de match. `infos` : ce qui suit la compétition ; `fin` : à droite. */
+function ligne(g, {infos = '', fin = null, barre = null} = {}) {
+  const s = tete(g), sous = [sorte(g), infos, g.doutes.length ? `${pluriel(g.doutes.length, 'diffusion')} à confirmer` : ''].filter(Boolean).join(' · ');
+  return h('button', {type: 'button', key: g.cle, class: 'sp-m', 'aria-label': [g.titre, sous, s?.nom, typeof fin === 'string' ? fin : ''].filter(Boolean).join(', '), onClick: () => voir(g)}, [
+    logo(s), h('span', {class: 'grow'}, [h('b', {class: 'clip'}, g.titre), h('small', [picto(g.sport), h('span', sous)])]), fin ? h('span', {class: typeof fin === 'string' ? 'sp-t1' : 'sp-t2'}, [fin]) : null, barre]);
 }
-/** Rangée de l'accueil : ce qui est déjà lu, sans rien demander au fournisseur. Invisible sans réglage. */
+const heureDe = g => ligne(g, {fin: heure(g.debut), infos: g.debut - now.value < 3600 ? `dans ${A.span(g.debut - now.value)}` : suivi(g) ? 'suivi' : ''});
+const enDirectDe = g => ligne(g, {infos: `depuis ${A.span(now.value - g.debut)}${rejouable(g) ? '' : ' · direct seulement'}`, barre: avance(g)});
+const fleche = t => h('span', {class: 'row'}, [h(A.Replay, {size: 17}), t]);
+function rejouer(g, date = false) {
+  const r = reprise(g); if (r) return ligne(g, {infos: `arrêté à ${A.span(r.pos - g.debut)}`, fin: fleche('Reprendre'), barre: avance(g, r.pos)});
+  const s = tete(g), reste = s ? s.lecture.de + (s.item.arch ?? 0) * JOUR - sec() : JOUR;
+  return ligne(g, {infos: reste < 12 * 3600 ? `encore ${reste < 3600 ? 'moins d’1 h' : Math.floor(reste / 3600) + ' h'} pour le voir` : date ? `${A.day(g.debut, true).toLowerCase()} ${heure(g.debut)}` : heure(g.debut), fin: fleche('Revoir')});
+}
+/** Sections titrées, sans jamais dépasser `max` lignes en tout. */
+const sections = (l, max) => { const out = []; let n = max; for (const [titre, liste, f] of l) { if (!liste.length || n <= 0) continue; const x = liste.slice(0, n); n -= x.length; out.push(h('section', {key: titre, class: 'sp-s'}, [h('h2', titre), h('div', {class: 'sp-g'}, x.map(g => f(g)))])); } return out; };
+const parJour = (l, f) => [...l.reduce((m, g) => { const k = jourLong(g.debut); m.has(k) ? m.get(k).push(g) : m.set(k, [g]); return m; }, new Map())].map(([k, x]) => [k, x, f]);
+
+/** Match mis en avant : les deux noms en grand sur le terrain de son sport. */
+function vedette(g) {
+  const s = tete(g), l = sourcesDe(g), rep = l.some(garder), dir = l.some(enDirect), r = rep && reprise(g);
+  return h('section', {key: 'vedette', class: 'sp-x', 'aria-label': g.titre}, [terrain(g.sport),
+    h('button', {type: 'button', class: 'sp-xt', 'aria-label': `Voir la fiche : ${g.titre}`, onClick: () => voir(g)}, [h('span', {class: 'sp-k'}, [h('em', {class: 'onair'}, 'EN DIRECT'), h('span', {class: 'one'}, `${sorte(g)} · depuis ${A.span(now.value - g.debut)}`)]), ...g.e.map(x => h('b', {class: 'one', key: x.cle}, x.nom))]), logo(s),
+    h('div', {class: 'sp-xa'}, [rep ? bouton('btn main', [h(A.Replay, {size: 18}), r ? 'Reprendre' : 'Depuis le début'], () => lancer(g, r ? 'reprise' : 'debut')) : null, dir ? bouton(['btn', {main: !rep}], rep ? 'Direct' : 'Regarder le direct', () => lancer(g, 'direct')) : null]),
+    s ? h('p', {class: 'one'}, [s.nom, infoSource(s)].join(' · ')) : null]);
+}
+/** Rangée de l'accueil : tous les matchs, vos équipes en premier. Ce qui est déjà lu, sans rien demander au fournisseur. */
 function Rail() {
   const p = prefs.value; if (!pret.value || !p.cats || !p.accueil) return null;
-  const t = now.value, eux = Object.keys(p.suivis).length, l = groupes.value.filter(g => (!eux || suivi(g)) && g.debut < t + JOUR && (g.fin > t || (eux && g.fin > t - JOUR && rejouable(g)))).sort((a, b) => (b.fin > t) - (a.fin > t) || a.debut - b.debut).slice(0, 12);
-  return l.length ? h('section', {class: 'sp-rail'}, [h('div', {class: 'head'}, [h('h2', eux ? 'Sport · mes équipes' : 'Sport'), h('a', {class: 'more', href: '#/live/sport', 'aria-label': 'Voir tout : Sport'}, 'Voir tout')]), h('div', {class: 'scroll'}, l.map(g => carte(g, 'live')))]) : null;
+  const t = now.value, l = visibles.value.map(g => [g, suivi(g)]).filter(([g, s]) => g.debut < t + JOUR && (g.fin > t || (s && g.fin > t - JOUR))).sort(([a, x], [b, y]) => y - x || (b.fin > t) - (a.fin > t) || a.debut - b.debut).slice(0, 12);
+  return l.length ? h('section', {class: 'sp-rail'}, [h('div', {class: 'head'}, [h('h2', 'Matchs'), h('a', {class: 'more', href: '#/live/sport', 'aria-label': 'Voir tout : Matchs'}, 'Voir tout')]), h('div', {class: 'scroll'}, l.map(([g, s]) => {
+    const air = ouvert(g), fini = g.fin <= t, x = tete(g);
+    return h('button', {type: 'button', key: g.cle, class: 'sp-v1', 'aria-label': `${g.titre}, ${sorte(g)}, ${air ? 'en direct' : fini ? 'à revoir' : `${A.day(g.debut, true)} ${heure(g.debut)}`}`, onClick: () => voir(g)}, [
+      h('span', {class: 'sp-vi'}, [terrain(g.sport), air ? h('em', {class: 'onair'}, 'EN DIRECT') : h('em', {class: 'onair late'}, fini ? 'À REVOIR' : heure(g.debut)), h('span', {class: 'sp-vn'}, g.e.map(e => h('b', {class: 'one', key: e.cle}, e.nom))), logo(x), air ? avance(g) : null]),
+      h('small', {class: 'one'}, `${sorte(g)} · ${air ? 'depuis ' + heure(g.debut) : `${A.day(g.debut, true).toLowerCase()}${fini ? ' ' + heure(g.debut) : ''}`}${s ? ' · suivi' : ''}`)]);
+  }))]) : null;
 }
+
+/* --- Espace Sport --- */
 const VUES = [['direct', 'En direct'], ['avenir', 'À venir'], ['replay', 'Replay'], ['equipes', 'Mes équipes']];
+/** Équipes et compétitions connues même sans match cette semaine. */
+const CLUBS = EQUIPES.split('\n').flatMap((l, i, t) => l.split('|').map(x => { const [nom, a] = x.split('='); return {nom, cle: norm(nom), alias: a.split(','), sport: i === t.length - 1 ? 'rugby' : i === t.length - 2 ? '' : 'football'}; }));
+const debute = (t, m) => (' ' + fold(t)).includes(' ' + m);
+function resultats(m) {
+  const eq = new Map(), co = new Map(), voit = (o, k, v) => { const x = o.get(k); if (x) x.n++; else o.set(k, {...v, n: 1}); };
+  for (const g of dispo.value) { for (const x of g.e) if (debute(x.nom, m) || debute(x.brut, m) || (x.connu && CLUBS.some(c => c.cle === x.cle && c.alias.some(a => debute(a, m))))) voit(eq, x.cle + '@' + g.sport, {x, nom: x.nom, sport: g.sport}); if (g.comp && debute(g.comp, m)) voit(co, cleComp(g), {nom: g.comp, sport: g.sport}); }
+  for (const c of CLUBS) if ((debute(c.nom, m) || c.alias.some(a => debute(a, m))) && ![...eq.keys()].some(k => k.split('@')[0] === c.cle)) eq.set(c.cle + '@' + c.sport, {x: {cle: c.cle, nom: c.nom}, nom: c.nom, sport: c.sport, n: 0});
+  for (const [nom, sport, re] of COMPETITIONS) if (sport && (debute(nom, m) || re.test(m)) && !co.has(sport + '|' + nom)) co.set(sport + '|' + nom, {nom, sport, n: 0});
+  const tri = o => [...o].sort((a, b) => b[1].n - a[1].n || a[1].nom.localeCompare(b[1].nom, 'fr')).filter(([, x], i) => (x.n ? i < 6 : i < 3)), t = now.value, rang = g => (g.debut <= t && g.fin > t ? 0 : g.debut > t ? 1 : 2);
+  const l = dispo.value.filter(g => debute(g.titre + ' ' + (g.comp ?? '') + ' ' + g.e.map(x => x.brut).join(' '), m) || g.e.some(x => eq.has(x.cle + '@' + g.sport))).sort((a, b) => rang(a) - rang(b) || (rang(a) === 2 ? b.debut - a.debut : a.debut - b.debut));
+  return {eq: tri(eq), co: tri(co), l};
+}
+const trouve = (cle, sport, nom, n, on, clic) => h('div', {key: cle, class: 'sp-m sp-r1'}, [picto(sport, 21), h('span', {class: 'grow'}, [h('b', {class: 'one'}, nom), h('small', [sport ? maj(sport) + ' · ' : '', n ? `${pluriel(n, 'match')} dans le guide` : 'aucun match dans le guide'])]), bouton('sp-b', on ? 'Suivi' : 'Suivre', clic, {'aria-pressed': on, 'aria-label': `${on ? 'Ne plus suivre' : 'Suivre'} ${nom}`})]);
 function Page() {
-  const mot = V.ref(''), plus = V.ref(30);
-  V.onMounted(() => { now.value = sec(); void lireGuides(); }); V.watch([vue, mot], () => { plus.value = 30; });
+  const mot = V.ref(''), cherche = V.ref(false), plus = V.ref(40), jour = V.ref(''), champ = V.ref(null);
+  V.onMounted(() => { now.value = sec(); void lireGuides(); }); V.watch([vue, mot, jour], () => { plus.value = 40; });
+  const chercher = () => { cherche.value = true; mot.value = ''; setTimeout(() => champ.value?.focus(), 60); }, fermer = () => { cherche.value = false; mot.value = ''; };
+  const recherche = () => {
+    const m = fold(mot.value), r = m.length > 1 ? resultats(m) : null, t = now.value, caches = r?.l.filter(cachee).length ?? 0, lot = r?.l.filter(g => !cachee(g)) ?? [];
+    return h('div', {class: 'sp sp-cherche'}, [
+      h('div', {class: 'sp-o1'}, [bouton('icon', [icone('back', 24)], fermer, {'aria-label': 'Fermer la recherche'}), h('input', {ref: champ, class: 'sp-i', type: 'search', enterkeyhint: 'search', placeholder: 'Équipe ou compétition', 'aria-label': 'Équipe ou compétition', value: mot.value, onInput: x => { mot.value = x.target.value; }, onKeydown: x => { if (x.key === 'Escape') fermer(); }})]),
+      !r ? h('p', {class: 'dim sp-n'}, 'Tapez au moins deux lettres : un club, un pays, un championnat.') : null,
+      r?.eq.length ? h('section', {class: 'sp-s'}, [h('h2', 'Équipes'), h('div', {class: 'sp-g'}, r.eq.map(([k, x]) => trouve(k, x.sport, x.nom, x.n, !!cleEquipe(x.x, x.sport), () => suivreEquipe(x.x, x.sport))))]) : null,
+      r?.co.length ? h('section', {class: 'sp-s'}, [h('h2', 'Compétitions'), h('div', {class: 'sp-g'}, r.co.map(([k, x]) => trouve(k, x.sport, x.nom, x.n, !!prefs.value.suivis['comp:' + k], () => suivre('comp:' + k, x.nom))))]) : null,
+      ...sections([['Matchs', lot, g => (ouvert(g) ? enDirectDe(g) : g.debut > t ? ligne(g, {infos: A.day(g.debut, true).toLowerCase(), fin: heure(g.debut)}) : rejouer(g, true))]], plus.value),
+      lot.length > plus.value ? bouton('btn wide', `Voir plus (${lot.length - plus.value})`, () => { plus.value += 40; }) : null,
+      caches ? bouton('btn wide', `${pluriel(caches, 'match')} masqué${caches > 1 ? 's' : ''} par votre filtre`, () => { filtre.value = true; }) : null,
+      r && !r.l.length && !r.eq.length && !r.co.length ? h('p', {class: 'dim sp-n'}, 'Aucune équipe ni compétition de ce nom dans les programmes lus.') : null]);
+  };
   return () => {
     const p = prefs.value; if (!pret.value) return h('div', {class: 'sp'});
-    if (!p.cats) return h('div', {class: 'sp sp-vide'}, [h('h2', 'Le sport, sans chercher la chaîne'), h('p', {class: 'dim'}, 'Choisissez un match : CSTV trouve sa meilleure diffusion, le reprend au début quand c’est possible et ne montre pas le score.'), h('p', {class: 'dim small'}, 'Rien n’est demandé à votre fournisseur avant votre choix.'), A.demo.value ? h('p', {class: 'dim'}, 'La démo n’a pas de vrai guide : ajoutez votre fournisseur pour voir des matchs.') : bouton('btn main', 'Choisir mes catégories sport', () => { regle.value = true; })]);
-    const t = now.value, m = fold(mot.value), tous = groupes.value.filter(g => !m || fold(g.titre + ' ' + (g.comp ?? '') + ' ' + g.e.map(x => x.brut).join(' ')).includes(m)), e = etat.value, dabord = l => [...l].sort((a, b) => suivi(b) - suivi(a));
-    const listes = {direct: dabord(tous.filter(ouvert)), avenir: tous.filter(g => g.debut > t), replay: tous.filter(g => g.fin <= t && rejouable(g)).reverse()};
-    listes.equipes = [...listes.direct, ...listes.avenir, ...listes.replay].filter(suivi);
-    const v = vue.value || (listes.direct.length || !listes.avenir.length ? 'direct' : 'avenir'), l = listes[v], reste = aLire().length;
-    const langues = [...new Set([p.langue, 'FR', ...[...chaines.value.values()].map(c => c.l)])].filter(Boolean).sort((a, b) => (b === 'FR') - (a === 'FR') || nomLangue(a).localeCompare(nomLangue(b), 'fr')).map(x => [x, nomLangue(x)]);
-    const vide = {direct: 'Aucun match en direct pour le moment.', avenir: 'Aucun match annoncé dans le guide.', replay: 'Aucun match terminé n’est gardé en replay.', equipes: Object.keys(p.suivis).length ? 'Aucun match de vos équipes dans le guide.' : 'Ouvrez un match, puis touchez « Suivre » pour retrouver ses équipes ici et sur l’accueil.'}[v];
+    if (!p.cats) return h('div', {class: 'sp sp-vide'}, [h('h2', 'Vos matchs, sans chercher la chaîne'), h('p', {class: 'dim'}, 'Choisissez un match : CSTV trouve sa meilleure chaîne, le reprend au début quand c’est possible et ne montre pas le score.'), h('p', {class: 'dim small'}, 'Rien n’est demandé à votre fournisseur avant votre choix.'), A.demo.value ? h('p', {class: 'dim'}, 'La démo n’a pas de vrai guide : ajoutez votre fournisseur pour voir des matchs.') : bouton('btn main', 'Choisir mes catégories', () => { regle.value = true; })]);
+    if (cherche.value) return recherche();
+    const t = now.value, tous = visibles.value, e = etat.value, direct = tous.filter(ouvert).map(g => [g, suivi(g) * 2 + rejouable(g)]).sort((a, b) => b[1] - a[1]).map(x => x[0]), avenir = tous.filter(g => g.debut > t), replay = tous.filter(g => g.fin <= t).reverse();
+    const v = vue.value || (direct.length || !avenir.length ? 'direct' : 'avenir'), reste = aLire().length, n = p.caches.length, suivis = Object.entries(p.suivis); let corps = [], total = 0;
+    if (v === 'direct') { total = direct.length; corps = [direct[0] ? vedette(direct[0]) : null, ...sections([['Aussi en direct', direct.slice(1), enDirectDe]], plus.value)]; }
+    if (v === 'avenir') {
+      const jours = [...new Set(avenir.map(g => A.day(g.debut, true)))], j = jours.includes(jour.value) ? jour.value : '', l = j ? avenir.filter(g => A.day(g.debut, true) === j) : avenir; total = l.length;
+      corps = [jours.length > 1 ? h('div', {class: 'scroll sp-j', role: 'group', 'aria-label': 'Jour'}, ['', ...jours].map(x => bouton(['chip', {on: x === j}], x ? maj(x) : 'Tous', () => { jour.value = x; }, {key: x, 'aria-pressed': x === j}))) : null, ...sections(parJour(l, heureDe), plus.value)];
+    }
+    if (v === 'replay') { const r = tous.filter(g => g.debut <= t && reprise(g) && rejouable(g)).sort((a, b) => reprise(b).vu - reprise(a).vu), l = replay.filter(g => !r.includes(g)); total = r.length + l.length; corps = [total && p.spoil ? h('p', {class: 'dim sp-n row'}, [icone('hide', 18), 'Scores masqués, titres du guide compris']) : null, ...sections([['Reprendre', r, rejouer], ...parJour(l, g => rejouer(g))], plus.value)]; }
+    if (v === 'equipes') {
+      const l = tous.filter(suivi); total = l.length;
+      corps = [h('div', {class: 'sp-2 sp-e1'}, [...suivis.map(([k, nom]) => bouton('chip', [nom, icone('x', 15)], () => suivre(k), {key: k, 'aria-label': `Ne plus suivre ${nom}`})), bouton('chip on', [icone('plus', 17), 'Ajouter'], chercher, {key: '+'})]), ...sections([['En direct', l.filter(ouvert), enDirectDe], ['Prochains matchs', l.filter(g => g.debut > t), g => ligne(g, {infos: A.day(g.debut, true).toLowerCase(), fin: heure(g.debut)})], ['À revoir', l.filter(g => g.fin <= t).reverse(), g => rejouer(g, true)]], plus.value)];
+    }
+    const vide = {direct: 'Aucun match en direct pour le moment.', avenir: 'Aucun match annoncé dans le guide.', replay: 'Aucun match terminé n’est gardé en replay.', equipes: suivis.length ? 'Aucun match de vos équipes dans le guide.' : 'Ajoutez une équipe ou une compétition : ses matchs arrivent ici et passent en premier sur l’accueil.'}[v];
     return h('div', {class: 'sp'}, [
-      h('div', {class: 'scroll sp-v', role: 'tablist', 'aria-label': 'Sport'}, VUES.map(([id, nom]) => h('button', {type: 'button', key: id, role: 'tab', class: ['chip', {on: v === id}], 'aria-selected': v === id, onClick: () => { vue.value = id; }}, [nom, listes[id].length ? h('i', listes[id].length) : null]))),
-      groupes.value.length > 8 || mot.value ? h('input', {class: 'sp-i', type: 'search', placeholder: 'Chercher une équipe ou une compétition', 'aria-label': 'Chercher une équipe ou une compétition', value: mot.value, onInput: x => { mot.value = x.target.value; }}) : null,
+      h('div', {class: 'sp-o1'}, [bouton('sp-i sp-ib', [icone('search', 19), h('span', {class: 'one'}, 'Équipe ou compétition')], chercher), bouton(['sp-c1', {on: n}], [icone('filter'), n ? h('b', n) : null], () => { filtre.value = true; }, {'aria-label': n ? `Filtrer, ${n} masqué${n > 1 ? 's' : ''}` : 'Filtrer'}), h('a', {class: 'sp-c1', href: '#/settings/matchs', 'aria-label': 'Réglages des matchs'}, [icone('gear', 21)])]),
+      h('div', {class: 'sp-v', role: 'tablist', 'aria-label': 'Matchs'}, VUES.map(([id, nom]) => h('button', {type: 'button', key: id, role: 'tab', 'aria-selected': v === id, onClick: () => { vue.value = id; }}, [nom, id === 'direct' && direct.length ? h('i', direct.length) : null]))),
       e.marche ? h('div', {class: 'sp-p', role: 'status'}, [h('span', {class: 'grow'}, `Lecture des programmes… ${e.fait} / ${e.total} chaînes`), bouton('btn', 'Arrêter', () => { arret = true; }), h('span', {class: 'bar'}, [h('i', {style: {width: e.fait / Math.max(1, e.total) * 100 + '%'}})])]) : null,
-      l.length ? h('div', {class: 'sp-g'}, l.slice(0, plus.value).map(g => carte(g))) : !e.marche ? h('p', {class: 'dim sp-n'}, m ? 'Aucun match ne correspond.' : !groupes.value.length && e.total && e.vides === e.fait ? 'Votre fournisseur n’a envoyé aucun programme pour ces chaînes.' : vide) : null,
-      l.length > plus.value ? bouton('btn wide', `Voir plus (${l.length - plus.value})`, () => { plus.value += 40; }) : null,
-      !e.marche && reste ? bouton('btn wide', `Lire le guide de ${pluriel(Math.min(reste, lot_()), 'chaîne')}`, () => void lireGuides()) : null,
-      h('h2', {class: 'sp-h'}, 'Mes réglages Sport'),
-      h('div', {class: 'sp-o'}, [choisir('langue', 'Commentaire', langues, 'Commentaire : '), choisir('priorite', 'Priorité', Object.entries(PRIORITES).map(([k, x]) => [k, x[0], x[1]]), 'Priorité : ', 'CSTV classe les chaînes d’un match selon ce choix et ce qu’il a mesuré ici.')]),
-      suspense(),
-      bascule('Sur l’accueil', 'Une rangée Sport, avec vos équipes si vous en suivez', p.accueil, () => regler({accueil: !p.accueil})),
-      bouton('btn wide', `Catégories lues : ${p.cats.length}`, () => { regle.value = true; }),
-      h('p', {class: 'dim sp-n'}, 'Les matchs viennent des titres du guide. Scores, buts et statistiques demandent un fournisseur de données sportives : ils ne sont pas affichés.')]);
+      ...corps,
+      total || (e.marche && v !== 'equipes') ? null : h('p', {class: 'dim sp-n'}, !groupes.value.length && e.total && e.vides === e.fait && !e.marche ? 'Votre fournisseur n’a envoyé aucun programme pour ces chaînes.' : vide),
+      !total && !e.marche && n && dispo.value.length > tous.length ? bouton('btn', 'Voir mon filtre', () => { filtre.value = true; }) : null,
+      total > plus.value ? bouton('btn wide', `Voir plus (${total - plus.value})`, () => { plus.value += 40; }) : null,
+      !e.marche && reste ? bouton('btn wide', `Lire le guide de ${pluriel(Math.min(reste, lot_()), 'chaîne')}`, () => void lireGuides()) : null]);
   };
 }
-/** Réglage : quelles catégories lire. */
-const Regle = {name: 'SportRegle', setup() {
-  const toutes = A.shown().filter(c => !ADULTE.test(c.n)), sport = toutes.filter(c => estSport(c.n)), fr = sport.filter(c => langueCat(c.n) === 'FR'), choix = V.ref(new Set(prefs.value.cats ?? (fr.length ? fr : sport.slice(0, 3)).map(c => c.id))), mot = V.ref(''), n = V.computed(() => chainesDe(A.groups(), choix.value, noms.value).size);
-  const flip = id => { const s = new Set(choix.value); s.has(id) ? s.delete(id) : s.add(id); choix.value = s; };
+
+/* --- Filtre : dans l'espace Sport, gardé d'une fois sur l'autre --- */
+const Filtre = {name: 'SportFiltre', setup() {
+  const bilan = V.computed(() => {
+    const m = new Map(), dans = (s, c) => { const k = cleSport(s); if (!m.has(k)) m.set(k, {k, nom: s ? maj(s) : 'Sport non reconnu', sport: s, n: 0, comps: new Map()}); const x = m.get(k); if (c != null && !x.comps.has(c)) x.comps.set(c, 0); return x; };
+    for (const g of dispo.value) { const x = dans(g.sport, g.comp ?? ''); x.n++; x.comps.set(g.comp ?? '', x.comps.get(g.comp ?? '') + 1); }
+    for (const c of prefs.value.caches) { const [s, comp] = c.split('|'); dans(s === '?' ? '' : s, comp); }
+    return [...m.values()].sort((a, b) => !a.sport - !b.sport || b.n - a.n);
+  }), deplie = V.ref(bilan.value[0]?.k);
   return () => {
-    const m = fold(mot.value), l = m ? toutes.filter(c => fold(c.n).includes(m)) : [...toutes.filter(c => choix.value.has(c.id) && !estSport(c.n)), ...sport];
-    return h(A.Sheet, {title: 'Catégories sport', help: 'CSTV demande le guide de ces chaînes à votre fournisseur, deux à la fois, quand l’espace Sport est ouvert.', onClose: () => { regle.value = false; }}, {default: () => [
-      h('input', {class: 'sp-i', type: 'search', placeholder: 'Chercher dans toutes mes catégories', 'aria-label': 'Chercher une catégorie', value: mot.value, onInput: x => { mot.value = x.target.value; }}),
-      h('div', {class: 'sp-g un'}, l.slice(0, 80).map(c => caseA(choix.value.has(c.id), c.n, () => flip(c.id), c.id))),
-      l.length > 80 ? h('p', {class: 'dim small'}, `${l.length - 80} autres : précisez la recherche.`) : null, l.length ? null : h('p', {class: 'dim small'}, m ? 'Aucune catégorie ne correspond.' : 'Aucune catégorie sport reconnue : cherchez-la par son nom.'),
-      prefs.value.cats ? bouton('btn wide', 'Ne plus utiliser Sport', () => { arret = true; regler({cats: null}); regle.value = false; }) : null,
-      bouton('btn main wide sp-go', choix.value.size ? `Trouver les matchs · ${pluriel(n.value, 'chaîne')}` : 'Choisissez au moins une catégorie', () => { regler({cats: [...choix.value]}); regle.value = false; if (tab.value) void lireGuides(); }, {disabled: !choix.value.size})]});
+    const c = prefs.value.caches, n = visibles.value.length;
+    return h(A.Sheet, {title: 'Ce qui m’intéresse', big: true, help: 'Le reste disparaît de tout l’espace Sport et de l’accueil.', onClose: () => { filtre.value = false; }}, {default: () => [
+      ...bilan.value.map(s => {
+        const on = !c.includes(s.k), comps = [...s.comps].sort((a, b) => !a[0] - !b[0] || b[1] - a[1] || a[0].localeCompare(b[0], 'fr')), gardees = comps.filter(([x]) => !c.includes(s.k + '|' + x)).length, plie = deplie.value !== s.k || !on;
+        return h('div', {key: s.k, class: ['sp-w1', {off: !on}]}, [h('div', {class: 'sp-w2'}, [
+          h('button', {type: 'button', class: 'grow', disabled: !on, 'aria-expanded': !plie, onClick: () => { deplie.value = plie ? s.k : ''; }}, [picto(s.sport, 22), h('span', {class: 'grow'}, [h('b', s.nom), h('small', !on ? 'Masqué' : gardees === comps.length ? `Tout · ${pluriel(s.n, "match")}` : `${gardees} compétition${gardees > 1 ? 's' : ''} sur ${comps.length}`)]), on ? icone('down', 20, {class: plie ? '' : 'sp-up'}) : null]),
+          h('button', {type: 'button', class: 'sp-sw', role: 'switch', 'aria-checked': on, 'aria-label': s.nom, onClick: () => basculer(s.k)}, [h('i', {class: ['tgl', {on}]})])]),
+          plie ? null : h('div', {class: 'sp-w3'}, comps.map(([x, k]) => caseA(!c.includes(s.k + '|' + x), x || 'Compétition non reconnue', () => basculer(s.k + '|' + x), x || '?', k ? pluriel(k, 'match') : 'aucun')))]);
+      }),
+      bilan.value.length ? null : h('p', {class: 'dim small'}, 'Les sports et les compétitions s’affichent ici dès que des matchs ont été lus.'),
+      c.length ? bouton('btn txt wide', 'Tout réafficher', () => regler({caches: []})) : null,
+      bouton('btn main wide sp-go', `Voir ${pluriel(n, 'match')}`, () => { filtre.value = false; })]});
   };
 }};
+
+/* --- Catégories : le sport d'abord, puis toutes les autres ; jamais celles masquées dans CSTV --- */
+const Regle = {name: 'SportRegle', setup() {
+  const toutes = A.shown().filter(c => !ADULTE.test(c.n)), sport = toutes.filter(c => estSport(c.n)), autres = toutes.filter(c => !estSport(c.n)), fr = sport.filter(c => langueCat(c.n) === 'FR'), masquees = A.all().filter(c => c.off).length;
+  const nb = new Map(); for (const g of A.groups()) for (const c of new Set(g.all.map(i => i.c))) nb.set(c, (nb.get(c) ?? 0) + 1);
+  const choix = V.ref(new Set(prefs.value.cats ? lues.value : (fr.length ? fr : sport.slice(0, 3)).map(c => c.id))), mot = V.ref(''), max = V.ref(60), n = V.computed(() => chainesDe(A.groups(), choix.value, noms.value).size);
+  const flip = id => { const s = new Set(choix.value); s.has(id) ? s.delete(id) : s.add(id); choix.value = s; };
+  // Les catégories déjà choisies parmi « les autres » restent en tête de leur liste.
+  const debut = new Set(choix.value), rangees = [...autres.filter(c => debut.has(c.id)), ...autres.filter(c => !debut.has(c.id))];
+  return () => {
+    const m = fold(mot.value), f = l => (m ? l.filter(c => fold(c.n).includes(m)) : l), a = f(sport), b = f(rangees), liste = l => h('div', {class: 'sp-g un'}, l.map(c => caseA(choix.value.has(c.id), c.n, () => flip(c.id), c.id, pluriel(nb.get(c.id) ?? 0, 'chaîne'))));
+    return h(A.Sheet, {title: 'Catégories lues', big: true, help: 'CSTV cherche les matchs dans le guide de ces chaînes, deux à la fois, quand l’espace Sport est ouvert.', onClose: () => { regle.value = false; }}, {default: () => [
+      h('input', {class: 'sp-i', type: 'search', placeholder: `Chercher parmi ${pluriel(toutes.length, 'catégorie')}`, 'aria-label': 'Chercher une catégorie', value: mot.value, onInput: x => { mot.value = x.target.value; }}),
+      a.length || !m ? h('h3', {class: 'sp-h'}, ['Reconnues comme sport', h('i', a.length)]) : null, a.length ? liste(a) : !m ? h('p', {class: 'dim small'}, 'Aucune : choisissez parmi les autres celles qui contiennent des chaînes de sport.') : null,
+      b.length ? h('h3', {class: 'sp-h'}, ['Toutes les autres', h('i', b.length)]) : null, b.length ? liste(b.slice(0, max.value)) : null,
+      b.length > max.value ? bouton('btn wide', `Voir plus (${b.length - max.value})`, () => { max.value += 100; }) : null,
+      m && !a.length && !b.length ? h('p', {class: 'dim small'}, 'Aucune catégorie ne correspond.') : null,
+      masquees ? h('p', {class: 'dim small'}, masquees > 1 ? `Vos ${masquees} catégories masquées ne sont pas proposées.` : 'Votre catégorie masquée n’est pas proposée.') : null,
+      bouton('btn main wide sp-go', choix.value.size ? `Lire ${pluriel(n.value, 'chaîne')}` : 'Choisissez au moins une catégorie', () => { regler({cats: [...choix.value]}); regle.value = false; if (tab.value) void lireGuides(); }, {disabled: !choix.value.size})]});
+  };
+}};
+
+/* --- Paramètres › Matchs --- */
+const hub = t => (prefs.value.cats ? t : Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'matchs')));
+function Reglages() {
+  const p = prefs.value; if (!pret.value) return null;
+  if (!p.cats) return h('div', {class: 'cards'}, [h('p', {class: 'dim'}, 'Rien n’est réglé pour ce profil.'), h('a', {class: 'btn main', href: '#/live/sport'}, 'Ouvrir l’espace Sport')]);
+  const langues = [...new Set([p.langue, 'FR', ...[...chaines.value.values()].map(c => c.l)])].filter(Boolean).sort((a, b) => (b === 'FR') - (a === 'FR') || nomLangue(a).localeCompare(nomLangue(b), 'fr')).map(x => [x, nomLangue(x)]), n = p.caches.length;
+  return h('div', {class: 'cards sp-reg'}, [h('p', {class: 'dim sp-n'}, 'Ces réglages sont propres à ce profil et restent sur cet appareil.'),
+    ligneSet('Catégories lues', 'Où CSTV cherche les matchs', `${lues.value.length} sur ${A.shown().filter(c => !ADULTE.test(c.n)).length}`, () => { regle.value = true; }),
+    h('section', {class: 'sec'}, [h('div', [h('h3', 'Choix de la chaîne'), h('p', 'Quand un match passe sur plusieurs chaînes.')]), h('div', {class: 'radios', role: 'radiogroup', 'aria-label': 'Choix de la chaîne'}, Object.entries(PRIORITES).map(([k, x]) => h('button', {type: 'button', key: k, class: 'radio', role: 'radio', 'aria-checked': p.priorite === k, onClick: () => regler({priorite: k})}, [h('i'), h('span', {class: 'grow'}, [h('b', x[0]), h('small', x[1])])])))]),
+    h(A.Choice, {modelValue: p.langue, 'onUpdate:modelValue': x => regler({langue: x}), title: 'Langue des chaînes', help: 'D’après leur nom ou leur catégorie, pas d’après le son.', options: langues}),
+    bascule('Sans spoiler', 'Masque les titres qui racontent la fin et confirme avant le direct', p.spoil, () => regler({spoil: !p.spoil})),
+    bascule('Matchs sur l’accueil', 'Vos équipes en premier, puis les autres matchs', p.accueil, () => regler({accueil: !p.accueil})),
+    ligneSet('Sports et compétitions', 'Le même choix que le bouton Filtrer', n ? `${n} masqué${n > 1 ? 's' : ''}` : 'Tout', () => { filtre.value = true; }),
+    bouton('btn warn wide', 'Ne plus utiliser les matchs', () => { arret = true; regler({cats: null}); location.hash = '#/settings'; }),
+    h('p', {class: 'dim sp-n'}, 'Les matchs viennent des titres du guide de votre fournisseur. CSTV n’affiche ni score ni statistique.')]);
+}
+
 /** Fiche d'un match. */
 function Fiche(g) {
-  const l = sourcesDe(g), t = now.value, direct = trier(l.filter(enDirect)), replays = trier(l.filter(garder)), commence = l.some(s => s.lecture.de <= t), rep = reprises.value[g.cle], reprise = rep && replays.length && rep.pos > g.debut + 60 ? rep : null, sp = prefs.value.spoil;
+  const l = sourcesDe(g), t = now.value, direct = trier(l.filter(enDirect)), replays = trier(l.filter(garder)), commence = l.some(s => s.lecture.de <= t), rep = replays.length ? reprise(g) : null, sp = prefs.value.spoil;
   const vues = trier([...l.reduce((m, s) => { const k = s.nom + '|' + s.l + '|' + s.item.q + '|' + s.lecture.de, o = m.get(k); if (!o || (!o.item.arch && s.item.arch)) m.set(k, s); return m; }, new Map()).values()]);
-  const etatDe = s => (s.lecture.de > t ? `À ${heure(s.lecture.de)}` : garder(s) ? 'Depuis le début' : enDirect(s) ? 'Direct seulement' : 'Sans replay'), chaine = x => (chaines.value.get(x.ch) ?? x.c)?.nom ?? '';
+  const s0 = replays[0] ?? direct[0] ?? vues[0], ordre = [...vues.filter(s => s.id === s0?.id), ...vues.filter(s => s.id !== s0?.id)], jouable = ordre.filter(s => garder(s) || enDirect(s)).length;
+  const etatDe = s => (s === s0 && jouable ? 'Choisie' : s.lecture.de > t ? `À ${heure(s.lecture.de)}` : garder(s) ? 'Depuis le début' : enDirect(s) ? 'Direct seulement' : 'Sans replay'), chaine = x => (chaines.value.get(x.ch) ?? x.c)?.nom ?? '';
   const pourquoi = x => h('ul', raisons(g.tete, x).map(r => h('li', [h('b', `${r[0]} : ${r[1]}. `), r[2]]))), choixDe = (x, rep) => regler({choix: {...prefs.value.choix, [x.uid + '>' + g.cle]: rep}});
-  const s0 = replays[0] ?? direct[0] ?? trier(l)[0];
-  return h(A.Sheet, {key: 'fiche', title: g.titre, over: `${sorte(g)} · ${quand(g)}`, big: true, onClose: () => { fiche.value = null; }}, {default: () => [
+  const suit = (k, nom, on, clic) => bouton(['chip', {on}], nom, clic, {key: k, 'aria-pressed': on, 'aria-label': `${on ? 'Ne plus suivre' : 'Suivre'} ${nom}`});
+  return h(A.Sheet, {key: 'fiche', title: g.titre, over: `${ouvert(g) ? 'En direct · ' : g.debut > t || g.fin < t ? A.day(g.debut, true) + ' · ' : ''}${sorte(g)} · ${horaire(g)}`, big: true, onClose: () => { fiche.value = null; }}, {default: () => [
     h('div', {class: 'sp-a'}, [
-      reprise ? bouton('btn main wide', `Reprendre à ${A.span(reprise.pos - g.debut)} de match`, () => lancer(g, 'reprise')) : null,
-      replays.length ? bouton(['btn wide', {main: !reprise}], [h(A.Replay, {size: 18}), 'Depuis le début'], () => lancer(g, 'debut')) : null,
+      rep ? bouton('btn main wide', `Reprendre à ${A.span(rep.pos - g.debut)} de match`, () => lancer(g, 'reprise')) : null,
+      replays.length ? bouton(['btn wide', {main: !rep}], [h(A.Replay, {size: 18}), 'Depuis le début'], () => lancer(g, 'debut')) : null,
       direct.length ? bouton(['btn wide', {main: !replays.length}], replays.length ? 'Rejoindre le direct' : 'Regarder le direct', () => lancer(g, 'direct')) : null,
-      !commence ? h('p', {class: 'dim'}, `Commence ${A.day(g.debut, true).toLowerCase()} à ${heure(g.debut)}.`) : !replays.length ? h('p', {class: 'dim small'}, direct.length ? 'Le début n’est pas disponible : aucune de ces chaînes ne propose de replay.' : 'Aucune chaîne ne garde ce match en replay.') : null,
-      s0 ? h('p', {class: 'dim small'}, `Meilleure diffusion : ${s0.nom} · ${infoSource(s0)} · ${mesure(s0)}`) : null]),
-    h('div', {class: 'sp-2'}, g.e.map(x => { const on = !!prefs.value.suivis[x.cle]; return bouton(['chip', {on}], (on ? 'Suivi : ' : 'Suivre ') + x.nom, () => { const s = {...prefs.value.suivis}; if (on) delete s[x.cle]; else s[x.cle] = x.nom; regler({suivis: s}); }, {'aria-pressed': on, key: x.cle}); })),
-    suspense(),
-    h('h3', {class: 'sp-h'}, `Diffusions, de la meilleure à la moins bonne (${vues.length})`),
-    h('div', {class: 'sp-g un'}, vues.map(s => { const e = etatDe(s), clic = garder(s) ? () => lancer(g, 'debut', s) : enDirect(s) ? () => lancer(g, 'direct', s) : null; return h(clic ? 'button' : 'div', {key: s.id, class: 'sp-c', ...(clic && {type: 'button', onClick: clic})}, [h(A.Poster, {src: s.item.img || s.g.main.img, title: s.nom, logo: true, width: 185}), h('span', {class: 'grow'}, [h('b', {class: 'one'}, s.nom), h('small', [infoSource(s), s.redif ? `rediffusion ${A.day(s.lecture.de, true).toLowerCase()} ${heure(s.lecture.de)}` : ''].filter(Boolean).join(' · ')), h('small', {class: qualite.value.pannes[s.item.id] > sec() - JOUR ? 'sp-d' : ''}, mesure(s)[0].toUpperCase() + mesure(s).slice(1))]), h('span', {class: ['sp-e', {can: clic}]}, e)]); })),
+      !commence ? h('p', {class: 'dim'}, `Commence ${A.day(g.debut, true).toLowerCase()} à ${heure(g.debut)}.`) : !replays.length ? h('p', {class: 'dim small'}, direct.length ? 'Le début n’est pas disponible : aucune de ces chaînes ne propose de replay.' : 'Aucune chaîne ne garde ce match en replay.') : direct.length && sp ? h('p', {class: 'dim small'}, 'Le direct peut montrer le score tout de suite.') : null]),
+    h('h3', {class: 'sp-h'}, ['Chaînes', ordre.length > 1 ? h('i', 'la meilleure en premier') : null]),
+    h('div', {class: 'sp-g un'}, ordre.map(s => { const e = etatDe(s), clic = garder(s) ? () => lancer(g, 'debut', s) : enDirect(s) ? () => lancer(g, 'direct', s) : null; return h(clic ? 'button' : 'div', {key: s.id, class: ['sp-c', {on: e === 'Choisie'}], ...(clic && {type: 'button', onClick: clic})}, [logo(s), h('span', {class: 'grow'}, [h('b', {class: 'one'}, s.nom), h('small', [maj(infoSource(s)), s.redif ? `rediffusion ${A.day(s.lecture.de, true).toLowerCase()} ${heure(s.lecture.de)}` : ''].filter(Boolean).join(' · ')), h('small', {class: qualite.value.pannes[s.item.id] > sec() - JOUR ? 'sp-d' : ''}, maj(mesure(s)))]), h('span', {class: ['sp-e', {can: clic}]}, e)]); })),
+    jouable > 1 ? h('p', {class: 'dim small'}, replays.length > 1 ? `Si ${s0.nom} coupe, la suivante reprend au même moment.` : `Si ${s0.nom} coupe, CSTV propose la suivante.`) : null,
+    h('h3', {class: 'sp-h'}, 'Suivre'),
+    h('div', {class: 'sp-2'}, [...g.e.map(x => suit(x.cle, x.nom, !!cleEquipe(x, g.sport), () => suivreEquipe(x, g.sport))), g.comp ? suit('comp', g.comp, !!prefs.value.suivis['comp:' + cleComp(g)], () => suivre('comp:' + cleComp(g), g.comp)) : null]),
     ...g.doutes.map(x => h('div', {key: x.uid, class: 'sp-q'}, [h('b', 'Est-ce le même match ?'), h('p', `${chaine(x)} · ${heure(x.de)} · ${titreSur(x, sp)}`), pourquoi(x), h('div', {class: 'sp-2'}, [bouton('btn', 'Autre match', () => choixDe(x, 'non')), bouton('btn main', 'C’est ce match', () => choixDe(x, 'oui'))])])),
-    h('details', {class: 'sp-w'}, [h('summary', 'Pourquoi ces chaînes ensemble ?'), h('p', `Référence : ${chaine(g.tete)}, ${heure(g.tete.de)}, « ${titreSur(g.tete, sp)} ».`), ...[...g.membres, ...g.redifs].filter(x => x !== g.tete).map(x => h('div', {key: x.uid}, [h('p', [h('b', chaine(x)), ` · « ${titreSur(x, sp)} »${g.confirmes.includes(x.uid) ? ' · confirmé par vous' : ''}`]), pourquoi(x), g.confirmes.includes(x.uid) ? bouton('btn', 'Séparer', () => { const c = {...prefs.value.choix}; delete c[x.uid + '>' + g.cle]; regler({choix: c}); }) : null])), g.membres.length + g.redifs.length < 2 ? h('p', {class: 'dim'}, 'Une seule chaîne annonce ce match pour l’instant.') : null])]});
+    g.membres.length + g.redifs.length > 1 ? h('details', {class: 'sp-w'}, [h('summary', 'Pourquoi ces chaînes ensemble ?'), h('p', `Référence : ${chaine(g.tete)}, ${heure(g.tete.de)}, « ${titreSur(g.tete, sp)} ».`), ...[...g.membres, ...g.redifs].filter(x => x !== g.tete).map(x => h('div', {key: x.uid}, [h('p', [h('b', chaine(x)), ` · « ${titreSur(x, sp)} »${g.confirmes.includes(x.uid) ? ' · confirmé par vous' : ''}`]), pourquoi(x), g.confirmes.includes(x.uid) ? bouton('btn', 'Séparer', () => { const c = {...prefs.value.choix}; delete c[x.uid + '>' + g.cle]; regler({choix: c}); }) : null]))]) : null]});
 }
 function Global() {
   const g = fiche.value && groupes.value.find(x => x.cle === fiche.value), q = question.value;
-  return [g ? Fiche(g) : null, regle.value ? h(Regle, {key: 'regle'}) : null,
+  return [g ? Fiche(g) : null, filtre.value ? h(Filtre, {key: 'filtre'}) : null, regle.value ? h(Regle, {key: 'regle'}) : null,
     q ? h(A.Sheet, {key: 'question', title: 'Rejoindre le direct ?', center: true, onClose: () => { question.value = null; }}, {default: () => h('p', `Le match a commencé à ${heure(q.debut)}. L’image du direct peut montrer le score tout de suite.`), actions: () => [bouton('btn', 'Annuler', () => { question.value = null; }), bouton('btn main', 'Voir le direct', () => { question.value = null; q.oui(); })]}) : null];
 }
 /** Volet « Ce match » du lecteur. */
@@ -481,9 +639,9 @@ function Panneau() {
   const s = S.value, api = lecteur.value, ici = enCours(); if (!s || !api) return null;
   const replay = s.mode === 'replay', pos = api.at(), l = trier(s.l.filter(x => x === ici || (replay ? instant(ici, x, pos) != null : enDirect(x))));
   return h('div', {class: 'sp-l', 'data-scroll': ''}, [h('p', {class: 'dim small'}, replay ? 'Une autre chaîne reprend au même moment du match.' : 'Autres chaînes en direct pour ce match.'),
-    ...l.map(x => h('button', {type: 'button', key: x.id, class: ['sp-c', {on: x === ici}], 'aria-current': x === ici ? 'true' : null, onClick: () => { if (x === ici) api.panel.value = ''; else if (!passer(x, api.at())) A.say('Ce moment n’est pas disponible sur cette chaîne.'); }}, [h('span', {class: 'grow'}, [h('b', {class: 'one'}, x.nom), h('small', infoSource(x) + (x.redif ? ' · rediffusion' : '')), s.coupees.has(x.item.id) ? h('small', {class: 'sp-d'}, 'A coupé pendant cette lecture') : null]), h('span', {class: ['sp-e', {can: x !== ici}]}, x === ici ? 'En cours' : 'Passer ici')])),
-    l.length < 2 ? h('p', {class: 'dim small'}, 'Aucune autre chaîne ne propose ce moment.') : null, suspense()]);
+    ...l.map(x => h('button', {type: 'button', key: x.id, class: ['sp-c', {on: x === ici}], 'aria-current': x === ici ? 'true' : null, onClick: () => { if (x === ici) api.panel.value = ''; else if (!passer(x, api.at())) A.say('Ce moment n’est pas disponible sur cette chaîne.'); }}, [logo(x), h('span', {class: 'grow'}, [h('b', {class: 'one'}, x.nom), h('small', maj(infoSource(x)) + (x.redif ? ' · rediffusion' : '')), s.coupees.has(x.item.id) ? h('small', {class: 'sp-d'}, 'A coupé pendant cette lecture') : null]), h('span', {class: ['sp-e', {can: x !== ici}]}, x === ici ? 'En cours' : 'Passer ici')])),
+    l.length < 2 ? h('p', {class: 'dim small'}, 'Aucune autre chaîne ne propose ce moment.') : null]);
 }
-Object.assign(app, {init, wipe, enter, onglet, player, fail, lost, short, guard, version, attente, veil, one: masque, tag, open, knows, show});
+Object.assign(app, {init, wipe, enter, onglet, player, fail, lost, short, guard, version, attente, veil, one: masque, tag, open, knows, show, hub});
 window.SPORT = app;
 })();
