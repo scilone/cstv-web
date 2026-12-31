@@ -32,20 +32,88 @@
     return [...text].slice(0, ALIAS_MAX).join('').trim();
   }
 
-  const NOISE = new Set(('fr be uk eu ch qc pt it de es vip new uhd fhd hd sd 4k 8k hevc h265 h264 raw multi audio ' +
-    'backup test 24 7 50fps 60fps 2024 2025 2026 2027').split(' '));
-  /** Propose un nom court à partir d'un intitulé encombrant. Simple aide, jamais appliquée seule. */
-  function suggest(name) {
-    const words = String(name).normalize('NFKC')
-      .replace(/\*\*.*?\*\*|\(.*?\)|\[.*?\]/g, ' ')
-      .replace(/hd\+/gi, ' ')
-      .split(/[^\p{L}\p{N}&+'’-]+/u)
-      .filter(w => /[\p{L}\p{N}&]/u.test(w) && !NOISE.has(w.toLowerCase()));
+  const NOISE = new Set(('vip uhd fhd hd sd 4k 8k hevc h265 h264 raw multi audio backup test 50fps 60fps 2024 2025 2026 2027').split(' '));
+  const LAND = new Set('fr be uk eu ch qc ca us pt it de es nl ar'.split(' '));
+  const WORD = /[\p{L}\p{N}&+'’]+(?:-[\p{L}\p{N}&+'’]+)*/gu;
+  /** Découpe un intitulé : mots utiles, pays en tête, mots techniques retirés. */
+  function dissect(name) {
+    const text = String(name).normalize('NFKC'), clean = text.replace(/\*\*.*?\*\*|\(.*?\)|\[.*?\]/g, m => ' '.repeat(m.length))
+      .replace(/hd\+|24\s*\/\s*7/gi, m => ' '.repeat(m.length));
+    const found = [...clean.matchAll(WORD)].filter(m => /[\p{L}\p{N}&]/u.test(m[0]));
+    let land = '';
+    if (found.length > 1 && LAND.has(found[0][0].toLowerCase())) { // un pays seulement en tête et suivi d'un séparateur : « de » reste dans « Films de Noël »
+      const next = clean.slice(found[0].index + found[0][0].length, found[1].index);
+      if (/[^\s]/.test(next) || (/^(fr|uk|qc)$/i.test(found[0][0]) && found[0][0] === found[0][0].toUpperCase())) land = found.shift()[0].toUpperCase();
+    }
+    const words = found.map(m => m[0]).filter(w => !NOISE.has(w.toLowerCase()));
     while (words[0] === '&') words.shift();
     while (words[words.length - 1] === '&') words.pop();
-    const text = words.join(' ').toLowerCase();
-    return cleanAlias(text.charAt(0).toUpperCase() + text.slice(1));
+    return { words, land, all: (text.match(WORD) || []).filter(w => /[\p{L}\p{N}]/u.test(w)) };
   }
+  function tidyCase(words) {
+    const text = words.join(' ');
+    if (/\p{Ll}/u.test(text)) return cleanAlias(text.charAt(0).toUpperCase() + text.slice(1)); // casse déjà soignée : « Radio France »
+    const out = words.map(w => (/\d/.test(w) || (w.length > 1 && w.length < 5 && !/[AEIOUYÀ-Ý&]/.test(w)) ? w : w.toLowerCase())).join(' '); // TF1, RMC
+    return cleanAlias(out.charAt(0).toUpperCase() + out.slice(1));
+  }
+  /** Propose un nom court à partir d'un intitulé encombrant. Simple aide, jamais appliquée seule. */
+  const suggest = name => tidyCase(dissect(name).words);
+
+  /** Suggestions pour toutes les catégories sans nom choisi. Jamais deux noms identiques à l'écran :
+      on remet ce qui distingue (« France FHD », « France HD »), sinon l'intitulé du fournisseur reste. */
+  function suggestAll(cat, prefs) {
+    const names = {}; let stay = [], p = prefs;
+    for (let more = true; more;) { // un nom raccourci peut en libérer un autre : on va jusqu'au bout en une fois
+      const s = suggestOnce(cat, p); more = Object.keys(s.names).length > 0; stay = s.stay;
+      if (more) { Object.assign(names, s.names); p = clone(p); for (const id in s.names) p.items[id] = { ...p.items[id], alias: s.names[id] }; }
+    }
+    return { names, stay };
+  }
+  function suggestOnce(cat, prefs) {
+    const parts = new Map(cat.entries.map(e => [e.id, dissect(e.name)])), lands = {};
+    parts.forEach(p => { if (p.land) lands[p.land] = (lands[p.land] || 0) + 1; });
+    const home = Object.keys(lands).sort((a, b) => lands[b] - lands[a])[0];
+    const names = {}, stay = [], pool = [];
+    for (const e of cat.entries) {
+      const p = parts.get(e.id), short = tidyCase(p.words);
+      if ((prefs.items[e.id] || {}).alias || !short) continue;
+      pool.push({ id: e.id, name: e.name, short, land: p.land, text: cleanAlias(p.land && p.land !== home ? short + ' ' + p.land : short), all: p.all });
+    }
+    const groups = list => { const g = new Map(); list.forEach(x => { const k = norm(x.text); g.set(k, (g.get(k) || []).concat(x)); }); return [...g.values()]; };
+    for (const g of groups(pool)) if (g.length > 1) for (const x of g) {
+      const has = new Set(norm(x.text).split(' '));
+      const extra = x.all.filter(w => !has.has(norm(w)) && !g.every(y => y.all.some(v => norm(v) === norm(w))));
+      x.text = cleanAlias([x.text, ...new Set(extra)].join(' '));
+    }
+    let live = pool;
+    for (let again = true; again;) { // un nom écarté reprend son intitulé, qui peut à son tour en gêner un autre
+      const kept = new Set(live.map(x => x.id)), taken = new Set(cat.entries.filter(e => !kept.has(e.id)).map(e => norm(labelOf(e, prefs))));
+      const bad = new Set(groups(live).filter(g => g.length > 1).flat().concat(live.filter(x => taken.has(norm(x.text)))));
+      again = bad.size > 0;
+      for (const x of bad) {
+        const has = new Set(norm(x.text).split(' ')), extra = x.all.filter(w => !has.has(norm(w)) && w.toUpperCase() !== home);
+        if (!x.tried && extra.length && x.text !== x.name) { x.tried = true; x.text = cleanAlias([x.text, ...new Set(extra)].join(' ')); bad.delete(x); } // déjà pris : on précise
+        else if (x.name !== x.text) stay.push(x.id);
+      }
+      live = live.filter(x => !bad.has(x));
+    }
+    live.forEach(x => { if (x.text !== x.name) names[x.id] = x.text; });
+    return { names, stay };
+  }
+  /** Applique les suggestions retenues en une fois ; un nom devenu en double est laissé de côté. */
+  function renameAll(cat, prefs, names) {
+    const p = clone(prefs), taken = new Map(), add = (k, n) => taken.set(k, (taken.get(k) || 0) + n);
+    cat.entries.forEach(e => add(norm(names[e.id] || labelOf(e, prefs)), 1));
+    let done = 0;
+    for (const e of cat.entries) {
+      const alias = names[e.id] && cleanAlias(names[e.id]); if (!alias || alias === e.name || taken.get(norm(alias)) > 1) continue;
+      p.items[e.id] = { ...p.items[e.id], alias }; done++;
+    }
+    return { prefs: p, done };
+  }
+  /** Suggestion pour une seule catégorie, avec la même garantie. */
+  const suggestFor = (cat, prefs, id) => suggestAll(cat, clearAlias(prefs, id)).names[id] || '';
+  function clearAliases(prefs) { const p = clone(prefs); for (const id of Object.keys(p.items)) { delete p.items[id].alias; if (!p.items[id].hidden) delete p.items[id]; } return p; }
 
   // ---------- Catalogue ----------
   function deepFreeze(o) {
@@ -414,7 +482,7 @@
   }
 
   return {
-    ALIAS_MAX, norm, cleanAlias, suggest, deepFreeze, entry, overlap, matchCatalogs, emptyPrefs, sequence,
+    ALIAS_MAX, norm, cleanAlias, suggest, suggestAll, suggestFor, renameAll, clearAliases, deepFreeze, entry, overlap, matchCatalogs, emptyPrefs, sequence,
     rename, clearAlias, setHidden, sameLabel, move, providerOrder, resetPrefs, reconcile, evidence, accept, refuse, unlink,
     reopen, forget, isRestricted, view, audit, diff, createSession, catalogOf, profileOf, cur, edit, undo, redo, apply,
     switchTo, refresh, restore,
@@ -426,10 +494,9 @@
    exactement ce que l'app savait déjà. Ses réglages restent dans sa propre base, jamais envoyés au compte. */
 (function (E) {
   'use strict';
-  const KINDS = ['live', 'vod', 'series'], DB = 'cstv-b07-web', KEEP = 30;
-  const WHERE = { live: 'Dans le guide', vod: 'Dans Films', series: 'Dans Séries' };
+  const KINDS = ['live', 'vod', 'series'], DB = 'cstv-b07-web';
   const UNIT = { live: 'chaîne', vod: 'film', series: 'série' };
-  let api, rev, state = { v: 1, prefs: {}, report: {} }, snaps = {}, hist = {}, view = null, writing = Promise.resolve();
+  let api, rev, state = { v: 1, prefs: {}, report: {} }, snaps = {}, view = null, writing = Promise.resolve();
   const built = {}, seen = {};
 
   // ---------- Base propre à l'essai ----------
@@ -471,10 +538,7 @@
     seen[kind] = now;
     if (same(old, now)) return old;
     const m = E.matchCatalogs(old, now), go = p => E.reconcile(p, old, now);
-    for (const [pid, mine] of Object.entries(state.prefs)) if (mine[kind]) {
-      mine[kind] = go(mine[kind]);
-      const h = hist[pid + '/' + kind]; if (h) { h.past = h.past.map(go); h.future = h.future.map(go); }
-    }
+    for (const mine of Object.values(state.prefs)) if (mine[kind]) mine[kind] = go(mine[kind]);
     state.report[kind] = { renamed: m.renamed, reordered: m.reordered, lost: m.lost.map(id => E.entry(old, id).name), open: true };
     snaps[kind] = now; save([kind]);
     return now;
@@ -491,7 +555,6 @@
     return p;
   }
   const current = kind => { settle(kind); return prefs(kind) || base(kind); };
-  const past = kind => (hist[api.pid() + '/' + kind] = hist[api.pid() + '/' + kind] || { past: [], future: [] });
   function put(kind, next) {
     const pid = api.pid(), first = !snaps[kind];
     if (first) { snaps[kind] = catalogue(kind); seen[kind] = snaps[kind]; }
@@ -500,15 +563,15 @@
   }
   function edit(kind, next, said) {
     const now = current(kind); if (next === now || JSON.stringify(next) === JSON.stringify(now)) return false;
-    const h = past(kind); h.past = h.past.concat(now).slice(-KEEP); h.future = [];
     put(kind, next); draw(); if (said) api.toast(said);
     return true;
   }
-  function step(kind, back) {
-    const h = past(kind), from = back ? h.past : h.future; if (!from.length) return;
-    const now = current(kind), next = from[from.length - 1];
-    h[back ? 'past' : 'future'] = from.slice(0, -1); (back ? h.future : h.past).push(now);
-    put(kind, next); draw();
+  let lastTips = {};
+  /** Ne dépend que du catalogue et des noms choisis : ranger ou masquer ne recalcule rien. */
+  function suggestions(kind) {
+    const cat = settle(kind), p = current(kind), key = JSON.stringify(Object.entries(p.items).map(([id, x]) => [id, x.alias]).filter(x => x[1]));
+    if (lastTips.cat !== cat || lastTips.key !== key) lastTips = { cat, key, value: E.suggestAll(cat, p) };
+    return lastTips.value;
   }
   const rowsOf = kind => E.view(settle(kind), current(kind), { maxAge: 99 }).rows;
 
@@ -548,17 +611,16 @@
       sync();
     } catch (e) { /* navigation privée : l'app reste comme avant */ }
   }
-  function wipe() { state = { v: 1, prefs: {}, report: {} }; snaps = {}; hist = {}; rev.value++; writing = writing.then(() => db('readwrite', s => s.clear())).catch(() => {}); return writing; }
+  function wipe() { state = { v: 1, prefs: {}, report: {} }; snaps = {}; rev.value++; writing = writing.then(() => db('readwrite', s => s.clear())).catch(() => {}); return writing; }
 
   // ---------- Écran « Gestion des catégories » ----------
   const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const many = (n, w) => `${n.toLocaleString('fr-FR')} ${w}${n > 1 ? 's' : ''}`;
   const I = (d, s = 22) => `<svg class="lucide" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const IC = {
-    back: '<path d="m12 19-7-7 7-7M19 12H5"/>', grip: '<path d="M4 9h16M4 15h16"/>', undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
-    redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>', dots: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+    back: '<path d="m12 19-7-7 7-7M19 12H5"/>', grip: '<path d="M4 9h16M4 15h16"/>', dots: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7"/><circle cx="12" cy="12" r="3"/>', off: '<path d="M10.7 5.1A11 11 0 0 1 12 5c6.4 0 10 7 10 7a13 13 0 0 1-1.7 2.4M6.6 6.6A13.500 13.500 0 0 0 2 12s3.600 7 10 7a9.700 9.700 0 0 0 5.400-1.600M2 2l20 20"/>',
-    top: '<path d="M5 3h14M18 13l-6-6-6 6M12 7v14"/>', up: '<path d="m18 15-6-6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>', end: '<path d="M12 17V3M6 11l6 6 6-6M19 21H5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', tv: '<path d="m17 2-5 5-5-5"/><rect width="20" height="15" x="2" y="7" rx="2"/>',
+    top: '<path d="M5 3h14M18 13l-6-6-6 6M12 7v14"/>', up: '<path d="m18 15-6-6-6 6"/>', down: '<path d="m6 9 6 6 6-6"/>', end: '<path d="M12 17V3M6 11l6 6 6-6M19 21H5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', wand: '<path d="m3 21 12-12M14 6l4 4M15 4V2M20 9h2M19 5l1.500-1.500M10 4H8M20 16v-2"/>',
   };
   const $ = s => view.el.querySelector(s);
   const paint = (el, html) => { if (el._html !== html) { el.innerHTML = html; el._html = html; } };
@@ -570,7 +632,7 @@
     view = { el, kind, find: '' };
     el.innerHTML = `<div class="bartitle"><button class="icon" data-do="back" aria-label="Retour">${I(IC.back, 24)}</button><h1>Gestion des catégories</h1><button class="icon" data-do="menu" data-f="menu" aria-label="Plus d’actions">${I(IC.dots, 24)}</button></div>
       <p class="b7-p">Glissez une poignée pour ranger, touchez un nom pour le changer. Toute l’app suit aussitôt, pour le profil actif.</p>
-      <div class="b7-tabs"></div><section class="b7-mini" aria-label="Aperçu du résultat"></section><div class="b7-tools"></div><div class="b7-news"></div>
+      <div class="b7-tabs"></div><div class="b7-tools"></div><div class="b7-news"></div>
       <input class="b7-find" type="search" placeholder="Trouver une catégorie" aria-label="Trouver une catégorie" autocomplete="off" enterkeyhint="search">
       <ol class="b7-rows"></ol><dialog class="b7-sheet" aria-labelledby="b7-t"></dialog><p class="b7-sr" role="status"></p>`;
     el.addEventListener('click', click); el.addEventListener('submit', submit); el.addEventListener('input', input); el.addEventListener('keydown', keys);
@@ -582,21 +644,16 @@
   }
   function unmount() { if (drag) dragEnd(null, true); view = null; }
 
-  function mini(rows) {
-    const live = rows.filter(r => r.visible && r.count && !api.adult(r.source)), k = view.kind;
-    paint($('.b7-mini'), `<b>${WHERE[k]}</b><div>${live.slice(0, 40).map((r, i) => `<span${r.alias ? ' class="mine"' : ''}><i>${i + 1}</i>${esc(r.label)}</span>`).join('') || '<small>Tout est masqué.</small>'}</div>`);
-  }
   function draw() {
     if (!view || drag) return;
-    const k = view.kind, a = document.activeElement, f = a && view.el.contains(a) && a.dataset.f, all = rowsOf(k), h = past(k);
+    const k = view.kind, a = document.activeElement, f = a && view.el.contains(a) && a.dataset.f, all = rowsOf(k), tips = Object.keys(suggestions(k).names).length;
     paint($('.b7-tabs'), [['live', 'TV en direct'], ['vod', 'Films'], ['series', 'Séries']].map(([id, t]) => `<button class="opt" data-do="tab" data-id="${id}" data-f="tab-${id}" aria-pressed="${id === k}">${t}</button>`).join(''));
-    mini(all);
-    paint($('.b7-tools'), `<button class="btn" data-do="undo" data-f="undo" aria-label="Annuler"${h.past.length ? '' : ' disabled'}>${I(IC.undo, 20)}</button><button class="btn" data-do="redo" data-f="redo" aria-label="Rétablir"${h.future.length ? '' : ' disabled'}>${I(IC.redo, 20)}</button><button class="btn main" data-do="see" data-f="see">${I(IC.tv, 20)}${{ live: 'Voir le guide TV', vod: 'Voir les films', series: 'Voir les séries' }[k]}</button>`);
+    paint($('.b7-tools'), tips ? `<button class="btn wide" data-do="tips" data-f="tips">${I(IC.wand, 20)}Simplifier les noms · ${tips}</button>` : '');
     news(k);
     $('.b7-find').hidden = all.length <= 20;
     const q = E.norm(view.find), rows = q ? all.filter(r => E.norm(r.label + ' ' + r.source).includes(q)) : all;
     paint($('.b7-rows'), rows.map(r => {
-      const adult = api.adult(r.source), notes = [r.alias && esc(r.source), many(r.count, UNIT[k]), r.twin && r.twin !== r.source && !r.alias && esc(r.twin), r.held && 'cachée en attendant votre réponse', adult && 'contenu adulte désactivé'].filter(Boolean);
+      const adult = api.adult(r.source), notes = [r.alias && esc(r.source), many(r.count, UNIT[k]), r.twin && !r.alias && / · n° /.test(r.twin) && esc('n° ' + r.id), r.held && 'cachée en attendant votre réponse', adult && 'contenu adulte désactivé'].filter(Boolean);
       return `<li class="b7-row${r.hidden || r.held ? ' off' : ''}" data-id="${esc(r.id)}"><button class="b7-grip" data-f="grip:${esc(r.id)}" aria-label="Déplacer ${esc(r.label)}, place ${r.index + 1} sur ${all.length}. Flèches haut et bas."${q ? ' disabled' : ''}>${I(IC.grip, 20)}<i>${r.index + 1}</i></button>
         <button class="b7-name" data-do="open" data-id="${esc(r.id)}" data-f="open:${esc(r.id)}"><b>${esc(r.label)}${r.fresh ? ' <em>Nouvelle</em>' : ''}</b><small>${notes.join(' · ')}</small></button>
         <button class="icon" role="switch" data-do="eye" data-id="${esc(r.id)}" data-f="eye:${esc(r.id)}" aria-checked="${!r.hidden}" aria-label="Afficher ${esc(r.label)}">${I(r.hidden ? IC.off : IC.eye)}</button></li>`;
@@ -642,7 +699,7 @@
   function closeSheet() { const d = view && $('dialog'); if (!d || !d.open) return; d.close(); focus(view.from); }
   function openRow(id) {
     const k = view.kind, r = rowsOf(k).find(x => x.id === id), n = settle(k).entries.length; if (!r) return;
-    const tip = E.suggest(r.source), b = (act, ic, t, dis) => `<button class="btn" data-do="${act}" data-id="${esc(id)}"${dis ? ' disabled' : ''}>${I(ic, 20)}${t}</button>`;
+    const tip = E.suggestFor(settle(k), current(k), id), b = (act, ic, t, dis) => `<button class="btn" data-do="${act}" data-id="${esc(id)}"${dis ? ' disabled' : ''}>${I(ic, 20)}${t}</button>`;
     sheet(esc(r.label), `<p class="b7-p">Chez le fournisseur : <b>${esc(r.source)}</b> · ${many(r.count, UNIT[k])}</p>
       <form data-id="${esc(id)}" novalidate><label class="field">Nom affiché<input name="alias" type="text" maxlength="80" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" spellcheck="false" value="${esc(r.label)}"></label><p class="b7-msg" role="status"></p>
         ${tip && tip !== r.label ? `<button type="button" class="chip" data-do="tip" data-v="${esc(tip)}">Suggestion : ${esc(tip)}</button>` : ''}
@@ -655,11 +712,26 @@
     const twins = E.cleanAlias(i.value) ? E.sameLabel(cat, current(k), id, i.value) : [];
     $('.b7-msg').textContent = !E.cleanAlias(i.value) ? 'Écrivez un nom.' : [...E.cleanAlias(i.value)].length >= E.ALIAS_MAX && i.value.trim().length > E.ALIAS_MAX ? `${E.ALIAS_MAX} caractères au maximum.` : twins.length ? 'Une autre catégorie porte déjà ce nom. C’est permis.' : '';
   }
+  /** Toutes les suggestions d'un coup, avec l'avant et l'après sous les yeux. */
+  function openTips() {
+    const k = view.kind, cat = settle(k), t = suggestions(k), ids = rowsOf(k).map(r => r.id).filter(id => t.names[id]); if (!ids.length) return;
+    view.tips = t.names;
+    sheet('Simplifier les noms', `<p class="b7-p">Décochez ceux que vous préférez garder.${t.stay.length ? ` ${many(t.stay.length, 'nom')} sans suggestion, pour éviter un doublon.` : ''}</p>
+      <div class="b7-tips">${ids.map(id => `<label><input type="checkbox" checked value="${esc(id)}"><span><b>${esc(t.names[id])}</b><small>${esc(E.entry(cat, id).name)}</small></span></label>`).join('')}</div>
+      <div class="b7-ok"><button class="btn main wide" data-do="tipsok"></button></div>`, 'tips');
+    countTips(); $('.b7-sheet').scrollTop = 0; $('[data-do=tipsok]').focus({ preventScroll: true });
+  }
+  const picked = () => [...view.el.querySelectorAll('.b7-tips input:checked')].map(i => i.value);
+  function countTips() { const n = picked().length, b = $('[data-do=tipsok]'); b.disabled = !n; b.textContent = n ? `Valider ${n > 1 ? `les ${n} noms` : 'ce nom'}` : 'Aucun nom choisi'; }
+  function applyTips() {
+    const k = view.kind, r = E.renameAll(settle(k), current(k), Object.fromEntries(picked().map(id => [id, view.tips[id]])));
+    edit(k, r.prefs, `${many(r.done, 'nom')} ${r.done > 1 ? 'simplifiés' : 'simplifié'}`); closeSheet();
+  }
   function openMenu() {
     const k = view.kind, cat = settle(k), p = current(k), a = E.audit(cat, p), rows = rowsOf(k), d = E.diff(cat, E.emptyPrefs(), p, { maxAge: 99 }), mine = !!prefs(k);
     const it = (act, t, s, dis) => `<button class="set" data-do="${act}"${dis ? ' disabled' : ''}><span class="grow"><b>${t}</b><small>${s}</small></span></button>`;
     sheet('Mes réglages', `<p class="b7-p">${many(a.source, 'catégorie')} chez le fournisseur, ${a.placed} ici : ${a.ok ? 'aucune perdue, aucune en double.' : 'écart à vérifier.'}<br>${many(d.moved, 'déplacée')}, ${many(d.renamed.length, 'renommée')}, ${many(rows.filter(r => r.hidden).length, 'masquée')}.</p>
-      ${it('provider', 'Ordre du fournisseur', 'Garde vos noms et vos catégories masquées', !p.order)}${it('reset', 'Oublier cet essai', 'Reprend l’ordre et les masquages de CSTV Web pour cet onglet', !mine)}
+      ${it('names', 'Noms du fournisseur', 'Efface les noms choisis ici, garde l’ordre et les masquages', !rows.some(r => r.alias))}${it('provider', 'Ordre du fournisseur', 'Garde vos noms et vos catégories masquées', !p.order)}${it('reset', 'Oublier cet essai', 'Reprend l’ordre et les masquages de CSTV Web pour cet onglet', !mine)}
       <p class="b7-p">Version de test B07. Ces réglages restent dans ce navigateur : ni CSTV Web, ni votre compte, ni votre TV ne changent.</p>`, 'menu');
   }
 
@@ -673,15 +745,14 @@
   const nameNow = (k, id) => label(k, id, (E.entry(settle(k), id) || {}).name);
   const DO = {
     back: () => api.back(), menu: openMenu, close: closeSheet, tab: b => api.go('categories', b.dataset.id),
-    see: () => (view.kind === 'live' ? api.go('live', 'guide') : api.go(view.kind)),
-    undo: () => step(view.kind, true), redo: () => step(view.kind, false), open: b => openRow(b.dataset.id),
+    tips: openTips, tipsok: applyTips, names: () => { const k = view.kind; edit(k, E.clearAliases(current(k)), 'Noms du fournisseur repris'); closeSheet(); }, open: b => openRow(b.dataset.id),
     eye: b => { const k = view.kind, id = b.dataset.id, off = b.getAttribute('aria-checked') === 'true'; edit(k, E.setHidden(current(k), id, off), `${nameNow(k, id)} : ${off ? 'masquée' : 'affichée'}`); },
     tip: b => { $('form input').value = b.dataset.v; check(); $('form input').focus(); },
     source: b => { const k = view.kind; edit(k, E.clearAlias(current(k), b.dataset.id), 'Nom du fournisseur repris'); closeSheet(); },
     first: b => moveTo(b.dataset.id, 0, true), last: b => moveTo(b.dataset.id, Infinity, true),
     up: b => moveTo(b.dataset.id, seq(view.kind).indexOf(b.dataset.id) - 1, true), down: b => moveTo(b.dataset.id, seq(view.kind).indexOf(b.dataset.id) + 1, true),
     provider: () => { const k = view.kind; edit(k, E.providerOrder(current(k)), 'Ordre du fournisseur repris'); closeSheet(); },
-    reset: () => { const k = view.kind, mine = state.prefs[api.pid()]; if (mine) delete mine[k]; delete hist[api.pid() + '/' + k]; save(); rev.value++; closeSheet(); draw(); api.toast('Catégories comme dans CSTV Web'); },
+    reset: () => { const k = view.kind, mine = state.prefs[api.pid()]; if (mine) delete mine[k]; save(); rev.value++; closeSheet(); draw(); api.toast('Catégories comme dans CSTV Web'); },
     read: () => { state.report[view.kind].open = false; save(); draw(); },
     yes: b => { const k = view.kind; edit(k, E.accept(current(k), b.dataset.key, b.dataset.id), 'Vos réglages sont repris'); },
     no: b => { const k = view.kind; edit(k, E.refuse(current(k), b.dataset.key, b.dataset.id), 'Réglage gardé de côté'); },
@@ -693,7 +764,7 @@
     if (!r.ok) { check(); return ev.target.alias.focus(); }
     edit(k, r.prefs, `Renommée en « ${r.alias} »`); closeSheet();
   }
-  function input(ev) { if (ev.target.name === 'alias') check(); else if (ev.target.classList.contains('b7-find')) { view.find = ev.target.value; draw(); } }
+  function input(ev) { if (ev.target.name === 'alias') check(); else if (ev.target.type === 'checkbox') countTips(); else if (ev.target.classList.contains('b7-find')) { view.find = ev.target.value; draw(); } }
   function keys(ev) {
     const g = ev.target.closest('.b7-grip'); if (!g || drag) return;
     const id = g.closest('li').dataset.id, i = seq(view.kind).indexOf(id), to = { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: Infinity }[ev.key];
@@ -735,7 +806,6 @@
     if (to === d.to) return;
     d.to = to; d.prefs = E.move(settle(d.k), current(d.k), d.id, to);
     d.rows.forEach((r, i) => { const n = r.querySelector('.b7-grip i'); if (n) n.textContent = 1 + (i === d.from ? to : i > d.from && i <= to ? i - 1 : i < d.from && i >= to ? i + 1 : i); });
-    mini(E.view(settle(d.k), d.prefs, { maxAge: 99 }).rows); // le résultat suit le doigt
   }
   function roll() {
     if (!drag) return;
@@ -748,7 +818,7 @@
     const d = drag; if (!d) return; cancelAnimationFrame(d.raf); drag = null; if (view && view.off) view.off();
     if (!view) return;
     d.rows.forEach(r => { r._t = null; r.style.transform = ''; r.classList.remove('fly'); });
-    const l = $('.b7-rows'); l.classList.remove('moving'); l._html = null; $('.b7-mini')._html = null;
+    const l = $('.b7-rows'); l.classList.remove('moving'); l._html = null;
     if (cancel || !edit(d.k, d.prefs)) draw(); else say(`Place ${d.to + 1}`);
   }
 
