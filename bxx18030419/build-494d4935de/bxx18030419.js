@@ -57,13 +57,13 @@ var DEC = (() => {
   const ic = (n, p = {}) => h(A.icones[n], { size: 24, ...p }), img = (src, t, w) => h(A.Poster, { src, title: t, width: w }), calme = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
   const trace = (d, p) => h('svg', { viewBox: '0 0 24 24', width: p.size ?? 24, height: p.size ?? 24, fill: p.fill ?? 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true }, d.map(d => h('path', { d })));
   const COEUR = 'M12 20.5C5.5 16 2.5 12.6 2.5 8.9A5 5 0 0 1 12 6.6a5 5 0 0 1 9.5 2.3c0 3.7-3 7.1-9.5 11.6Z', coeur = p => trace([COEUR], p);
-  const Icone = p => trace(['M9 4h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z', 'M3 7v11', 'M14 16.2c-2.4-1.7-3.6-3-3.6-4.4a1.9 1.9 0 0 1 3.6-.9 1.9 1.9 0 0 1 3.6.9c0 1.4-1.2 2.7-3.6 4.4Z'], p); Icone.props = ['size'];
   const liste = () => S().liste.map(A.trouver).filter(Boolean), EP = { neuf: 'Très récents', annees: 'Depuis 2000', culte: 'Avant 2000' };
   const bande = A_ => { const v = info(A_)?.videos?.[0]; return v ? h('button', { class: 'btn', 'data-f': 'ba', onClick: () => trailer.value = v }, [ic('film', { size: 19 }), 'Bande-annonce']) : null };
   let trailer;
   const actions = g => h('div', { class: 'dec-ac' }, [bande(g), h('a', { class: 'btn', 'data-f': 'fiche', href: A.lien(g) }, 'Voir la fiche')]);
   const distrib = g => (info(g)?.cast ?? []).filter(c => !/direct|creator|réal/i.test(c.role)).slice(0, 4).map(c => c.n).join(', ') || g.main.cast?.split(',').slice(0, 4).join(', ') || '';
   const detail = g => [resume(g) ? h('p', { class: 'dec-re' }, resume(g)) : null, distrib(g) ? h('p', { class: 'dec-di' }, 'Avec ' + distrib(g)) : null, actions(g)];
+  const Retour = () => h('button', { class: 'icon dec-rt', 'aria-label': 'Retour', onClick: () => A.retour() }, [ic('retour')]);
   const Onglets = { props: ['sur'], setup: p => () => h('div', { class: 'dec-on', role: 'group', 'aria-label': 'Découvrir' }, [h('button', { 'aria-pressed': p.sur === 'tri', onClick: () => A.remplace(A.vers('decouvrir')) }, 'À trier'), h('button', { 'aria-pressed': p.sur === 'liste', 'data-f': 'liste', onClick: () => A.remplace(A.vers('decouvrir', 'liste')) }, ['Ma liste', S().liste.length ? h('span', { class: 'dec-nb', key: S().liste.length }, liste().length) : null])]) };
   // ---- Filtres
   const Filtres = { emits: ['close'], setup(_, { emit }) {
@@ -82,7 +82,7 @@ var DEC = (() => {
     return () => { const F = file.value.slice(0, 3), G = F[0]?.g, s = S(), f = s.f, nf = (f.k !== 'tout') + !!f.e + f.g.length, L = liste(), sens = pris.value ? intention() : part.value;
       return h('main', { class: 'dec tri' }, [
         G ? h('div', { class: 'dec-lu', key: 'l' + G.key, 'aria-hidden': true }, [img(affiche(G), G.main.t, 185)]) : null,
-        h('div', { class: 'dec-ht' }, [h(Onglets, { sur: 'tri' }), h('button', { class: ['btn dec-fb', { on: nf }], 'data-f': 'filtres', 'aria-label': nf ? `Filtres, ${nb(nf, 'actif')}` : 'Filtres', onClick: () => filtres.value = true }, [trace(['M4 6h16', 'M7 12h10', 'M10 18h4'], { size: 20 }), nf ? h('b', nf) : null])]),
+        h('div', { class: 'dec-ht' }, [Retour(), h(Onglets, { sur: 'tri' }), h('button', { class: ['btn dec-fb', { on: nf }], 'data-f': 'filtres', 'aria-label': nf ? `Filtres, ${nb(nf, 'actif')}` : 'Filtres', onClick: () => filtres.value = true }, [trace(['M4 6h16', 'M7 12h10', 'M10 18h4'], { size: 20 }), nf ? h('b', nf) : null])]),
         h('div', { class: 'dec-sc' }, [
           h('div', { class: 'dec-pi' }, G ? F.map(({ g, pourquoi, retour }, i) => h('div', { key: g.key, class: ['dec-k k' + i, { pris: pris.value && !i, plus: plus.value && !i, ['va-' + part.value]: part.value && !i, ['re-' + retour]: retour && !i }], 'data-g': g.key, 'aria-hidden': !!i || undefined, style: i ? {} : { '--x': dx.value + 'px', '--y': dy.value + 'px', '--r': dx.value * .045 + 'deg' }, ...(i ? {} : tirer) }, [
             img(affiche(g), g.main.t, 780), i ? null : [h('em', { class: ['t-oui', { on: sens === 'oui' }] }, 'J’aime'), h('em', { class: ['t-non', { on: sens === 'non' }] }, 'Non'), h('em', { class: ['t-vu', { on: sens === 'vu' }] }, 'Déjà vu'),
@@ -92,19 +92,25 @@ var DEC = (() => {
           h('div', { class: 'dec-li' }, [h('h3', L.length ? 'Ajoutés à votre liste' : 'Votre liste est vide'), L.length ? h('div', { class: 'dec-vi' }, L.slice(0, 6).map(g => h('a', { key: g.key, href: A.lien(g), 'aria-label': g.main.t }, [img(affiche(g), g.main.t, 185)]))) : h('p', { class: 'dim' }, 'Chaque « J’aime » s’ajoute ici.')]), h('p', { class: 'dec-cl' }, 'Clavier : ← non, → j’aime, ↑ déjà vu, Retour arrière pour annuler')]),
         h('p', { class: 'dec-sr', role: 'status' }, G ? G.main.t : ''), filtres.value ? h(Filtres, { onClose: () => filtres.value = false }) : null, trailer.value ? h(A.Trailer, { key: trailer.value, id: trailer.value, full: true, onClose: () => trailer.value = '' }) : null]) } } };
   // ---- Ma liste
-  const Liste = { setup() {
-    const sorte = A.ref('tout'), ote = A.ref(null), choix = A.ref(null); let avant;
+  const Liste = { props: ['k'], setup(p) {
+    const sorte = A.ref(p.k || 'tout'), ote = A.ref(null), choix = A.ref(null); let avant;
     const hasard = l => { let g; do g = l[Math.random() * l.length | 0]; while (l.length > 1 && g === avant); choix.value = avant = g };
     const retire = g => { const l = S().liste; ote.value = { g, i: l.indexOf(g.key) }; met({ liste: l.filter(k => k !== g.key) }) }, remet = () => { const { g, i } = ote.value, l = S().liste.filter(k => k !== g.key); l.splice(i, 0, g.key); met({ liste: l }); ote.value = null };
-    return () => { const T = liste(), L = sorte.value === 'tout' ? T : T.filter(g => g.k === sorte.value), deux = new Set(T.map(g => g.k)).size > 1, c = choix.value;
-      return h('main', { class: 'dec li' }, [h('div', { class: 'dec-ht' }, [h(Onglets, { sur: 'liste' })]),
+    return () => { const T = liste(), deux = new Set(T.map(g => g.k)).size > 1, L = !deux || sorte.value === 'tout' ? T : T.filter(g => g.k === sorte.value), c = choix.value;
+      return h('main', { class: 'dec li' }, [h('div', { class: 'dec-ht' }, [Retour(), h(Onglets, { sur: 'liste' })]),
         ote.value ? h('p', { class: 'dec-ot', role: 'status' }, [h('span', { class: 'clip' }, ote.value.g.main.t + ' retiré'), h('button', { onClick: remet }, 'Annuler')]) : null,
         T.length ? [h('div', { class: 'dec-lt' }, [h('button', { class: 'btn main', 'data-f': 'hasard', onClick: () => hasard(L.length ? L : T) }, 'Choisir pour moi'), deux ? h('div', { class: 'dec-pu' }, [['tout', 'Tout'], ['vod', 'Films'], ['series', 'Séries']].map(([k, t]) => h('button', { key: k, class: ['chip', { on: sorte.value === k }], 'aria-pressed': sorte.value === k, onClick: () => sorte.value = k }, t))) : null]),
           h('div', { class: 'dec-gr' }, L.map(g => { const t = encours(g); return h('div', { key: g.key }, [A.avec(h('a', { href: A.lien(g), 'data-g': g.key }, [img(affiche(g), g.main.t, 300), t ? h('span', { class: 'dec-pr' }, [h('i', { style: { width: t.pos / t.dur * 100 + '%' } })]) : null, h('b', { class: 'clip' }, g.main.t), h('small', { class: 'clip' }, [an(g) || '', genres(g)[0]].filter(Boolean).join(' · '))]), [[A.tenir, () => A.menu({ g })]]), h('button', { class: 'dec-x', 'aria-label': `Retirer ${g.main.t} de la liste`, onClick: () => retire(g) }, [h('i', [ic('croix', { size: 16 })])])]) }))]
           : h('div', { class: 'dec-fin' }, [coeur({ size: 44 }), h('h2', 'Votre liste est vide'), h('p', 'Triez quelques titres : chaque « J’aime » s’ajoute ici.'), h('button', { class: 'btn main', onClick: () => A.remplace(A.vers('decouvrir')) }, 'Commencer à trier')]),
         c ? h(A.Feuille, { title: 'Ce sera…', onClose: () => choix.value = null }, { default: () => h('div', { class: 'dec-ch' }, [h('div', { class: 'dec-ci', key: c.key }, [img(affiche(c), c.main.t, 500)]), h('h2', c.main.t), h(A.Meta, { item: c.main, extra: info(c), full: true }), h('div', { class: 'dec-cb' }, [h('button', { class: 'btn main', onClick: () => { choix.value = null; A.tick().then(() => lire(c)) } }, [ic('lire', { size: 19, fill: 'currentColor' }), encours(c) ? 'Reprendre' : c.k === 'vod' ? 'Lire le film' : 'Voir les épisodes']), h('button', { class: 'btn', disabled: (L.length || T.length) < 2, onClick: () => hasard(L.length ? L : T) }, 'Un autre')])]) }) : null]) } } };
-  const Page = { props: ['vue'], setup: p => () => h(p.vue === 'liste' ? Liste : Pile, { key: p.vue || 'tri' }) };
-  const Rangee = { setup: () => () => { const l = liste(); return l.length ? h(A.Rail, { title: 'Ma liste', list: l, more: A.vers('decouvrir', 'liste') }) : null } };
+  const Page = { props: ['vue', 'k'], setup: p => () => p.vue === 'liste' ? h(Liste, { key: 'liste' + p.k, k: p.k }) : h(Pile, { key: 'tri' }) };
+  // ---- Entrée, dans l'écran Favoris : une ligne qui ouvre la pile, et « Ma liste » rangée parmi les listes de films et de séries.
+  const deK = k => k === 'live' ? [] : liste().filter(g => g.k === k), plusUne = k => +!!deK(k).length;
+  const apercu = () => { const f = file.value.slice(0, 3).map(x => x.g); if (f.length === 3) return f; const s = S(), non = new Set([...s.liste, ...s.non, ...s.vu]); return uniq([...A.reco('vod').slice(0, 9), ...A.reco('series').slice(0, 9), ...A.notes().slice(0, 20), ...A.recents('vod').slice(0, 60), ...A.recents('series').slice(0, 60)]).filter(g => affiche(g) && !non.has(g.key) && !A.connu(g)).slice(0, 3) };
+  const Entree = { setup: () => () => { if (!A.tout('vod').length && !A.tout('series').length) return null; const n = liste().length;
+    return h('a', { class: 'dec-inv', href: A.vers('decouvrir') }, [h('span', { class: 'dec-ev', 'aria-hidden': true }, apercu().map((g, i) => h('i', { key: g.key, class: 'e' + i }, [img(affiche(g), g.main.t, 185)]))),
+      h('span', { class: 'dec-it' }, [h('b', n ? 'Continuer à trier' : 'Quoi regarder ce soir ?'), h('small', n ? `${nb(n, 'titre')} dans Ma liste` : 'Glissez les affiches, gardez celles qui vous tentent.')]), trace(['m9 18 6-6-6-6'], { size: 20 })]) } };
+  const Carte = { props: ['k'], setup: p => () => { const l = deK(p.k); return l.length ? h('a', { class: 'dec-lc', href: A.vers('decouvrir', 'liste', p.k) }, [h('span', { class: 'dec-mx' }, l.slice(0, 3).map(g => h('i', { key: g.key }, [img(affiche(g), g.main.t, 185)]))), h('span', { class: 'dec-pd' }, [coeur({ size: 16, fill: 'currentColor' }), h('b', { class: 'clip' }, 'Ma liste'), h('small', l.length)])]) : null } };
   function connect(x) { A = x; h = A.h; tous = A.shallowRef({}); file = A.shallowRef([]); plus = A.ref(false); trailer = A.ref(''); A.watch(A.profil, () => { bassin = null; file.value = []; dernier = [] }) }
-  return { connect, load, wipe, Page, Rangee, Icone };
+  return { connect, load, wipe, Page, Entree, Carte, plusUne };
 })();
