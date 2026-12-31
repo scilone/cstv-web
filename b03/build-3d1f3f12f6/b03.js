@@ -200,16 +200,22 @@ globalThis.B03 = (() => {
   const ignore = r => { end(r, 'ignored', sec()); delete left[r.id]; commit(); };
   const yes = r => { accept(r); delete left[r.id]; commit(); v.toast(r.keep ? 'Rappel gardé à l’heure prévue.' : `Rappel réglé : ${low(alertAt(r))}.`); tick(); };
 
+  // Appui long sur un programme à venir : le choix du rappel, directement. Sinon l'app garde la main.
+  // Le relâchement du doigt ne doit pas valider le bouton apparu dessous : les clics attendent un nouvel appui.
+  const swallow = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+  const rearm = () => { removeEventListener('click', swallow, true); removeEventListener('pointerdown', rearm, true); removeEventListener('keydown', rearm, true); };
+  api.hold = (row, p) => { addEventListener('click', swallow, true); addEventListener('pointerdown', rearm, true); addEventListener('keydown', rearm, true); if (!ready || !(p.from > sec())) return false; sheet.value = pick(row, p); return true; };
+
   // ---- composants, avec les fonctions de rendu et la feuille de l'app -----------
   function define() {
     const Bell = v.icon('bell', [['path', { d: 'M10.268 21a2 2 0 0 0 3.464 0', key: 'b1' }], ['path', { d: 'M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326', key: 'b2' }]]);
     const btn = (label, f, c = '') => h('button', { class: 'btn ' + c, onClick: f }, label);
 
-    // Bouton posé près d'un programme à venir (guide, appui long).
-    api.Add = { props: ['row', 'prog', 'full', 'cls'], emits: ['done'], setup: (p, { emit }) => () => {
+    // Bouton posé près d'un programme à venir dans le guide.
+    api.Add = { props: ['row', 'prog', 'full', 'cls'], setup: p => () => {
       if (!p.row || !p.prog || p.prog.from <= sec()) return null;
       const r = ofRow(p.row, p.prog), text = r ? 'Rappel ' + (r.st === 'ask' ? 'à confirmer' : v.hour(alertAt(r))) + ' · Modifier' : 'Me le rappeler';
-      return h('button', { class: ['btn b03-add', p.cls, { on: r }], 'aria-label': `${text} : ${p.prog.t}`, onClick: () => { sheet.value = pick(p.row, p.prog); emit('done'); } },
+      return h('button', { class: ['btn b03-add', p.cls, { on: r }], 'aria-label': `${text} : ${p.prog.t}`, onClick: () => { sheet.value = pick(p.row, p.prog); } },
         [h(Bell, { size: 18, fill: r ? 'currentColor' : 'none' }), p.full ? h('span', { class: 'grow' }, [h('b', { class: 'one' }, text), h('small', { class: 'one' }, `${p.prog.t} · ${when(p.prog.from)}`)]) : text]);
     } };
 
@@ -257,6 +263,7 @@ globalThis.B03 = (() => {
     const Choice = { setup: () => () => {
       const p = sheet.value, r = find(mine(), p.ch, p.from), c = clash(mine(), p)[0], t = sec();
       return h(v.Sheet, { title: 'Me le rappeler', help: `${p.t} · ${p.name} · ${when(p.from)} – ${v.hour(p.to)}`, onClose: () => { sheet.value = null; } }, { default: () => [
+        p.plot ? h('p', { class: 'small b03-plot' }, p.plot) : null,
         h('div', { class: 'radios', role: 'radiogroup', 'aria-label': 'Quand' }, LEADS.map(([lead, label]) => h('button', { type: 'button', class: 'radio', role: 'radio', 'aria-checked': !!r && r.lead === lead && r.snooze == null, disabled: p.from - lead <= t, onClick: () => choose(p, lead) },
           [h('i'), h('span', { class: 'grow' }, [h('b', label), h('small', p.from - lead <= t ? 'Trop tard' : when(p.from - lead))])]))),
         c ? h('p', { class: 'b03-warn small' }, `En même temps que « ${c.t} » (${c.name}, ${v.hour(c.from)}). Vous choisirez au moment venu.`) : null,

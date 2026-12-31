@@ -27,3 +27,4 @@
 .b03-left{position:absolute;left:0;bottom:0;height:2px;border-radius:2px;background:var(--accent);transition:width 1s linear}
 @keyframes b03-in{0%{opacity:0;transform:translateY(12px)}}
 @media (min-width:700px),(max-height:560px) and (orientation:landscape){.b03-ban,.b03-ban.play{left:auto;bottom:auto;top:calc(var(--top) + 72px);right:20px;width:min(400px,calc(100vw - 40px));max-height:calc(100dvh - 100px)}}
+.b03-plot{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;color:var(--ink);line-height:19px}
