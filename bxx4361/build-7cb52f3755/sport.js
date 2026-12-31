@@ -181,7 +181,7 @@ function classer(liste, {langue = 'FR', priorite = 'equilibre', max = '4K', mesu
 }
 if (typeof module === 'object') { module.exports = {lire, comparer, regrouper, parlant, titreSur, chainesDe, classer, stabilite, langueCat, estSport, fold, camps, PRIORITES}; return; }
 
-/* ================= Base à part : jamais dans « cstv-alpha », jamais envoyée au compte ================= */
+/* ================= Base à part : jamais dans « cstv-alpha ». Seuls les réglages partent sur le compte, dans leur propre document ================= */
 let base = null, ecrit = Promise.resolve();
 const ouvre = () => base ??= new Promise((ok, non) => { const q = indexedDB.open(BASE, 1); q.onupgradeneeded = () => q.result.createObjectStore('data'); q.onsuccess = () => { q.result.onversionchange = () => { q.result.close(); base = null; }; ok(q.result); }; q.onerror = () => { base = null; non(q.error); }; });
 const table = async (mode, f) => { const db = await ouvre(); return new Promise((ok, non) => { const t = db.transaction('data', mode), r = f(t.objectStore('data')); t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => non(t.error); }); };
@@ -193,7 +193,7 @@ const garde = (k, v) => { const x = JSON.parse(JSON.stringify(v)); return ecrit 
 /* ================= Branchement sur l'application ================= */
 let V, A, h;
 /** `caches` : sports (« tennis ») et compétitions (« football|Ligue 2 ») que l'on ne veut pas voir. */
-const NEUF = () => ({cats: null, langue: 'FR', priorite: 'equilibre', spoil: true, accueil: true, suivis: {}, choix: {}, caches: []});
+const NEUF = () => ({cats: null, langue: 'FR', priorite: 'equilibre', spoil: true, accueil: true, ouverture: 'chaines', suivis: {}, choix: {}, caches: []});
 let tab, vue, prefs, now, tour, fiche, regle, filtre, question, S, lecteur, etat, reprises, pret, qualite;
 let guide = {}, chaines, groupes, dispo, visibles, lues, logos, noms, suivies; const extra = new Map();
 const app = {};
@@ -201,6 +201,7 @@ function init(outils, a) {
   V = outils; A = a; h = V.h; const {ref, shallowRef, computed, watch} = V;
   tab = ref(false); vue = ref(''); prefs = ref(NEUF()); now = ref(sec()); tour = ref(0); fiche = ref(null); regle = ref(false); filtre = ref(false); question = ref(null); S = shallowRef(null); lecteur = shallowRef(null);
   etat = ref({fait: 0, total: 0, marche: false, vides: 0}); reprises = ref({}); pret = ref(false); qualite = ref({mesures: {}, pannes: {}});
+  sale = ref(false); soucis = ref('');
   noms = computed(() => new Map(A.cats().map(c => [c.id, c.n])));
   // Une catégorie masquée depuis dans CSTV n'est plus lue.
   lues = computed(() => { const on = new Set(A.shown().map(c => c.id)); return (prefs.value.cats ?? []).filter(id => on.has(id)); });
@@ -216,7 +217,9 @@ function init(outils, a) {
   logos = computed(() => { const m = new Map(), met = (k, u) => { const l = m.get(k); if (!l) m.set(k, [u]); else if (l.length < 4 && !l.includes(u)) l.push(u); }; for (const g of A.groups()) for (const i of g.all) if (i.img) { const k = fold(g.main.t); met(k + '|' + (CODES[String(i.l).toUpperCase()] ?? i.l), i.img); met(k, i.img); } return m; });
   dispo = computed(() => groupes.value.filter(g => g.fin > now.value || rejouable(g)));
   visibles = computed(() => dispo.value.filter(g => !cachee(g)));
-  watch([A.ready, A.pid], () => { if (A.ready.value) void charge(); }, {immediate: true});
+  watch([A.ready, A.pid, compte], () => { if (A.ready.value) void charge(); }, {immediate: true});
+  watch(A.route, r => { if (r[0] !== 'live') choisi = null; });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && envoi) expedier(); });
   // La séance s'arrête avec le lecteur, ou dès qu'on part sur une chaîne étrangère au match.
   watch(A.playing, p => { const s = S.value; if (!p) { lecteur.value = null; S.value = null; now.value = sec(); } else if (s && !s.l.some(x => x.item.id === p.item.id || x.g.key === p.g.key)) S.value = null; });
   app.Page = V.define({name: 'SportPage', setup: Page}); app.Rail = V.define({name: 'SportRail', setup: () => Rail}); app.Reglages = V.define({name: 'SportReglages', setup: () => Reglages});
@@ -229,16 +232,84 @@ let charge_ = 0;
 async function charge() {
   const n = ++charge_, id = A.pid.value;
   // Rien du profil précédent ne reste à l'écran pendant la lecture.
-  pret.value = false; fiche.value = null; regle.value = false; filtre.value = false; vue.value = ''; prefs.value = NEUF(); reprises.value = {}; extra.clear();
+  pret.value = false; fiche.value = null; regle.value = false; filtre.value = false; vue.value = ''; prefs.value = NEUF(); reprises.value = {}; extra.clear(); marques = {}; sale.value = false; await ecrit;
   const [p, r, g, q] = await Promise.all([lis('prefs:' + id), lis('reprises:' + id), lis('guide'), lis('qualite')]).catch(() => []);
   if (n !== charge_) return;
-  prefs.value = {...NEUF(), ...p}; reprises.value = r ?? {}; if (!Object.keys(guide).length) guide = g ?? {}; if (q) qualite.value = {mesures: {}, pannes: {}, ...q};
-  now.value = sec(); tour.value++; pret.value = true; if (tab.value) void lireGuides();
+  // Réglages d'avant la synchronisation : datés du début, pour que le compte l'emporte.
+  if (p) { marques = p.marques ?? Object.fromEntries(Object.entries(aplatir({...NEUF(), ...p})).map(([k, v]) => [k, {v, at: 1}])); sale.value = p.sale ?? true; prefs.value = deplier(marques, p.choix); }
+  reprises.value = r ?? {}; if (!Object.keys(guide).length) guide = g ?? {}; if (q) qualite.value = {mesures: {}, pannes: {}, ...q};
+  now.value = sec(); tour.value++; pret.value = true; if (p && id && sale.value) programmer();
+  if (A.route.value[0] === 'live' && enter(A.route.value) === 'guide') versGuide?.();
+  if (tab.value) void lireGuides();
 }
-const regler = o => { prefs.value = {...prefs.value, ...o}; garde('prefs:' + A.pid.value, prefs.value); };
+const ranger = () => garde('prefs:' + A.pid.value, {...prefs.value, marques, sale: sale.value});
+function regler(o) {
+  prefs.value = {...prefs.value, ...o}; const n = aplatir(prefs.value), autre = k => k.startsWith('cats:') && k !== 'cats:' + compte(), m = {...marques}; let change = false;
+  for (const k of new Set([...Object.keys(m), ...Object.keys(n)])) if (!autre(k) && JSON.stringify(m[k]?.v ?? null) !== JSON.stringify(n[k] ?? null)) { m[k] = {v: n[k] ?? null, at: Math.max(Date.now(), (m[k]?.at || 0) + 1)}; change = true; }
+  if (change) { marques = m; sale.value = true; } ranger(); if (change) programmer();
+}
+
+/* --- Réglages du profil, gardés sur le compte CSTV dans un document à part ---
+   Une ligne par réglage, avec sa date : à la fusion, la plus récente l'emporte. Les autres applications ignorent ce document.
+   Restent sur l'appareil : guide lu, positions de lecture, mesures de coupure et réponses « même match ». */
+const DOC = 'poc-sport-preferences', VERSION = 1, OUVERTURES = [['chaines', 'Chaînes'], ['guide', 'Guide'], ['sport', 'Sport']];
+const compte = () => A.vault.value?.account ?? '', texte = x => typeof x === 'string' && x.length <= 80;
+const CHAMPS = {langue: texte, priorite: x => Object.hasOwn(PRIORITES, x), spoil: x => typeof x === 'boolean', accueil: x => typeof x === 'boolean', ouverture: x => OUVERTURES.some(o => o[0] === x)};
+let marques = {}, sale, soucis, envoi = 0, file_ = Promise.resolve();
+/** Les catégories dépendent du fournisseur : elles sont rangées sous le sien. */
+function aplatir(p) {
+  const o = {}, d = NEUF(); for (const k in CHAMPS) if (p[k] !== d[k]) o[k] = p[k];
+  if (p.cats) o['cats:' + compte()] = [...p.cats]; for (const [k, nom] of Object.entries(p.suivis)) o['suivi:' + k] = nom; for (const k of p.caches) o['cache:' + k] = true; return o;
+}
+/** Relit des lignes venues du compte : ce qui n'a pas la forme attendue est ignoré, jamais effacé. */
+function deplier(m, choix) {
+  const p = {...NEUF(), choix: choix ?? {}};
+  for (const [k, x] of Object.entries(m)) {
+    const v = x?.v ?? null, i = k.indexOf(':'), genre = k.slice(0, i), cle = k.slice(i + 1); if (v === null) continue;
+    if (i < 0) { if (Object.hasOwn(CHAMPS, k) && CHAMPS[k](v)) p[k] = v; }
+    else if (genre === 'cats') { if (cle === compte() && Array.isArray(v)) p.cats = v.filter(texte); }
+    else if (genre === 'suivi') { if (texte(v)) p.suivis[cle] = v; } else if (genre === 'cache' && v === true) p.caches.push(cle);
+  }
+  return p;
+}
+const dateDe = x => Number(x?.at) || 0;
+const fusion = (ici, loin) => { const m = {...ici}; for (const [k, x] of Object.entries(loin ?? {})) if (!m[k] || dateDe(x) >= dateDe(m[k])) m[k] = x; return m; };
+const memes = (a, b) => { const k = Object.keys(a); return k.length === Object.keys(b).length && k.every(x => b[x] && dateDe(a[x]) === dateDe(b[x]) && JSON.stringify(a[x].v ?? null) === JSON.stringify(b[x].v ?? null)); };
+const ouvertPour = id => pret.value && id === A.pid.value;
+/** Lignes d'un profil, qu'il soit à l'écran ou non. */
+async function marquesDe(id) { if (ouvertPour(id)) return marques; await ecrit; const p = await lis('prefs:' + id).catch(() => null); return p ? p.marques ?? (id === A.pid.value ? Object.fromEntries(Object.entries(aplatir({...NEUF(), ...p})).map(([k, v]) => [k, {v, at: 1}])) : {}) : {}; }
+/** Fusionne des lignes reçues avec celles d'ici. `envoye` : ce que le compte contient désormais, s'il a répondu. */
+async function poser(id, recu, envoye) {
+  if (!ouvertPour(id)) { const avant = await marquesDe(id), m = fusion(avant, recu), p = await lis('prefs:' + id).catch(() => null); if (!ouvertPour(id)) { if (!Object.keys(m).length) return; await garde('prefs:' + id, {...deplier(m, p?.choix), marques: m, sale: !envoye || !memes(m, envoye)}); if (id === A.pid.value) await charge(); return; } }
+  const m = fusion(marques, recu); if (!Object.keys(m).length) return;
+  const neuf = !memes(m, marques), avant = prefs.value.cats; marques = m; sale.value = !envoye || !memes(m, envoye);
+  if (neuf) { prefs.value = deplier(m, prefs.value.choix); if (tab.value && JSON.stringify(avant) !== JSON.stringify(prefs.value.cats)) void lireGuides(); } ranger();
+}
+async function synchro(id, index) {
+  if (!id || A.connexion.value !== 'in') return;
+  for (let n = 0; n < 4; n++) {
+    const i = index ?? await A.cloud.index(id), ici = await marquesDe(id); index = null; if (!i.has(DOC) && !Object.keys(ici).length) return;
+    const lu = i.has(DOC) ? await A.cloud.document(id, DOC, i.get(DOC)) : null; if (lu && lu.doc.schemaVersion !== VERSION) return;
+    const loin = lu?.doc.objects ?? {}, m = fusion(ici, loin);
+    try { if (!memes(m, loin)) await A.cloud.write(id, DOC, {schemaVersion: VERSION, namespace: DOC, objects: m}, lu?.etag ?? ''); }
+    catch (e) { if ((e.status === 412 || e.status === 428) && n < 3) continue; throw e; }
+    await poser(id, m, m); soucis.value = ''; return;
+  }
+}
+const enfiler = (id, index) => file_ = file_.then(() => synchro(id, index)).catch(e => { soucis.value = String(e?.message ?? e); if (!(e?.status >= 400 && e.status < 500)) programmer(60000); });
+function expedier() { clearTimeout(envoi); envoi = 0; if (A.pid.value) void enfiler(A.pid.value); }
+function programmer(ms = 1500) { if (!A.pid.value || A.connexion.value !== 'in') return; clearTimeout(envoi); envoi = setTimeout(expedier, ms); }
+/** L'app vient de lister les documents d'un profil : le nôtre suit, sans demande de plus s'il n'existe nulle part. */
+const vu = (id, index) => { void enfiler(id, index); return index; };
+/* Page en http : elle n'a pas accès au compte. Comme les favoris, les réglages font l'aller-retour par la page https. */
+const attend = async () => { const p = await lis('prefs:' + A.pid.value).catch(() => null); return !!p && p.sale !== false; };
+const part = async id => { const m = id ? await marquesDe(id) : {}; return Object.keys(m).length ? {sport: m} : {}; };
+const depose = async e => { if (e?.profile && e.sport && typeof e.sport === 'object') { await poser(e.profile, e.sport); void enfiler(e.profile); } };
+const rendu = async id => { if (!id) return; for (let f; f !== file_;) { f = file_; await f; } const m = await marquesDe(id); return Object.keys(m).length ? {id, m, ok: ouvertPour(id) ? !sale.value : (await lis('prefs:' + id))?.sale === false} : undefined; };
+const recoit = async x => { if (x?.id && x.m && typeof x.m === 'object') await poser(x.id, x.m, x.ok ? x.m : undefined); };
 /** « Tout effacer » dans CSTV efface aussi les réglages Sport. */
 async function wipe() {
-  arret = true; guide = {}; extra.clear(); prefs.value = NEUF(); reprises.value = {}; qualite.value = {mesures: {}, pannes: {}}; tour.value++;
+  arret = true; guide = {}; extra.clear(); clearTimeout(envoi); envoi = 0; marques = {}; sale.value = false; prefs.value = NEUF(); reprises.value = {}; qualite.value = {mesures: {}, pannes: {}}; tour.value++;
   if (await existe()) { ecrit = ecrit.then(() => table('readwrite', s => s.clear())).catch(() => {}); await ecrit; }
 }
 
@@ -384,9 +455,14 @@ function show(q, r) {
 /** Bouton du lecteur : le volet pendant une séance, sinon la fiche si le programme en cours est un match connu. */
 const tag = (item, prog) => (S.value ? 'Ce match' : A.playing.value && connu(prog, item) ? 'Voir le match' : '');
 const open = (item, prog) => { if (S.value) lecteur.value.panel.value = lecteur.value.panel.value === 'sport' ? '' : 'sport'; else { const g = connu(prog, item); if (g) { now.value = sec(); fiche.value = g.cle; } } };
-/** L'espace Sport a une adresse, pour le retrouver après un rechargement. */
-const enter = part => { tab.value = part === 'sport'; };
-const onglet = on => { if (on === tab.value) return; tab.value = on; if (on) A.swap('#/live/sport'); else if (/^#\/live\/sport/.test(location.hash)) A.swap('#/live'); };
+/** Onglet touché à la main : il l'emporte sur l'onglet d'ouverture tant qu'on reste dans TV en direct. */
+let choisi = null, versGuide = null;
+/** L'espace Sport a une adresse, pour le retrouver après un rechargement. Sans onglet ni chaîne dans l'adresse, on suit le réglage. */
+function enter(r, guide_) {
+  if (guide_) versGuide = guide_; const [, p, id] = r, o = p === 'sport' || p === 'guide' ? p : p || id ? 'chaines' : choisi ?? (prefs.value.cats ? prefs.value.ouverture : 'chaines');
+  tab.value = o === 'sport'; return o;
+}
+const onglet = o => { choisi = o; const on = o === 'sport'; tab.value = on; if (on) { if (location.hash !== '#/live/sport') A.swap('#/live/sport'); } else if (/^#\/live\/sport/.test(location.hash)) A.swap('#/live'); };
 
 /* ================= Écrans : mêmes composants et mêmes classes que CSTV Web ================= */
 const bouton = (cl, texte, onClick, plus = {}) => h('button', {type: 'button', class: cl, onClick, ...plus}, texte);
@@ -599,20 +675,29 @@ const Regle = {name: 'SportRegle', setup() {
   };
 }};
 
-/* --- Paramètres › Matchs --- */
+/* --- Paramètres › TV en direct & matchs --- */
+/** Où vivent ces réglages, et ce qu'il reste à envoyer. */
+function lieu() {
+  const v = A.vault.value; if (!v) return h('p', {class: 'dim sp-n'}, 'Ces réglages restent sur cet appareil. Connectez votre compte CSTV pour les retrouver ailleurs.');
+  const ici = A.connexion.value === 'in';
+  return h('div', {class: 'sp-n sp-lieu', role: 'status'}, [h('p', {class: 'dim'}, [`Enregistrés dans le profil ${v.name}. `, !sale.value ? 'À jour sur votre compte CSTV.' : !ici ? 'Vos derniers changements partiront à la prochaine synchronisation.' : soucis.value ? 'Pas encore envoyés : ' + soucis.value : 'Envoi…']),
+    sale.value && (!ici || soucis.value) ? bouton('btn', 'Synchroniser maintenant', () => (ici ? expedier() : void A.synchroniser())) : null]);
+}
 const hub = t => (prefs.value.cats ? t : Object.fromEntries(Object.entries(t).filter(([k]) => k !== 'matchs')));
 function Reglages() {
   const p = prefs.value; if (!pret.value) return null;
   if (!p.cats) return h('div', {class: 'cards'}, [h('p', {class: 'dim'}, 'Rien n’est réglé pour ce profil.'), h('a', {class: 'btn main', href: '#/live/sport'}, 'Ouvrir l’espace Sport')]);
   const langues = [...new Set([p.langue, 'FR', ...[...chaines.value.values()].map(c => c.l)])].filter(Boolean).sort((a, b) => (b === 'FR') - (a === 'FR') || nomLangue(a).localeCompare(nomLangue(b), 'fr')).map(x => [x, nomLangue(x)]), n = p.caches.length;
-  return h('div', {class: 'cards sp-reg'}, [h('p', {class: 'dim sp-n'}, 'Ces réglages sont propres à ce profil et restent sur cet appareil.'),
+  return h('div', {class: 'cards sp-reg'}, [lieu(),
+    h(A.Choice, {modelValue: p.ouverture, 'onUpdate:modelValue': x => regler({ouverture: x}), title: 'TV en direct s’ouvre sur', help: 'L’onglet affiché en arrivant dans TV en direct.', options: OUVERTURES}),
+    h('h2', {class: 'sp-reg2'}, 'Matchs'),
     ligneSet('Catégories lues', 'Où CSTV cherche les matchs', `${lues.value.length} sur ${A.shown().filter(c => !ADULTE.test(c.n)).length}`, () => { regle.value = true; }),
     h('section', {class: 'sec'}, [h('div', [h('h3', 'Choix de la chaîne'), h('p', 'Quand un match passe sur plusieurs chaînes.')]), h('div', {class: 'radios', role: 'radiogroup', 'aria-label': 'Choix de la chaîne'}, Object.entries(PRIORITES).map(([k, x]) => h('button', {type: 'button', key: k, class: 'radio', role: 'radio', 'aria-checked': p.priorite === k, onClick: () => regler({priorite: k})}, [h('i'), h('span', {class: 'grow'}, [h('b', x[0]), h('small', x[1])])])))]),
     h(A.Choice, {modelValue: p.langue, 'onUpdate:modelValue': x => regler({langue: x}), title: 'Langue des chaînes', help: 'D’après leur nom ou leur catégorie, pas d’après le son.', options: langues}),
     bascule('Sans spoiler', 'Masque les titres qui racontent la fin et confirme avant le direct', p.spoil, () => regler({spoil: !p.spoil})),
     bascule('Matchs sur l’accueil', 'Vos équipes en premier, puis les autres matchs', p.accueil, () => regler({accueil: !p.accueil})),
     ligneSet('Sports et compétitions', 'Le même choix que le bouton Filtrer', n ? `${n} masqué${n > 1 ? 's' : ''}` : 'Tout', () => { filtre.value = true; }),
-    bouton('btn warn wide', 'Ne plus utiliser les matchs', () => { arret = true; regler({cats: null}); location.hash = '#/settings'; }),
+    bouton('btn warn wide', 'Ne plus utiliser les matchs', () => { arret = true; regler({cats: null, ouverture: 'chaines'}); location.hash = '#/settings'; }),
     h('p', {class: 'dim sp-n'}, 'Les matchs viennent des titres du guide de votre fournisseur. CSTV n’affiche ni score ni statistique.')]);
 }
 
@@ -651,6 +736,6 @@ function Panneau() {
     ...l.map(x => h('button', {type: 'button', key: x.id, class: ['sp-c', {on: x === ici}], 'aria-current': x === ici ? 'true' : null, onClick: () => { if (x === ici) api.panel.value = ''; else if (!passer(x, api.at())) A.say('Ce moment n’est pas disponible sur cette chaîne.'); }}, [logo(x), h('span', {class: 'grow'}, [h('b', {class: 'one'}, x.nom), h('small', maj(infoSource(x)) + (x.redif ? ' · rediffusion' : '')), s.coupees.has(x.item.id) ? h('small', {class: 'sp-d'}, 'A coupé pendant cette lecture') : null]), h('span', {class: ['sp-e', {can: x !== ici}]}, x === ici ? 'En cours' : 'Passer ici')])),
     l.length < 2 ? h('p', {class: 'dim small'}, 'Aucune autre chaîne ne propose ce moment.') : null]);
 }
-Object.assign(app, {init, wipe, enter, onglet, player, fail, lost, short, guard, version, attente, veil, one: masque, tag, open, knows, show, hub});
+Object.assign(app, {init, wipe, enter, onglet, player, fail, lost, short, guard, version, attente, veil, one: masque, tag, open, knows, show, hub, vu, attend, part, depose, rendu, recoit});
 window.SPORT = app;
 })();

@@ -38,6 +38,7 @@ main.page.sp-on.sp-on:not(.guide){display:block}.page.sp-on .hero{display:none}
 .sp-q ul,.sp-w ul{display:grid;gap:2px;margin:0;padding:0;list-style:none;color:var(--dim);font-size:13px;line-height:18px}.sp-w{font-size:14px;line-height:20px}.sp-w summary{min-height:44px;padding:12px 0;color:var(--accent2);font-weight:600;cursor:pointer}.sp-w[open]>*+*{margin-top:10px}.sp-w div{display:grid;gap:4px;justify-items:start}
 .sp-l{display:grid;align-content:start;gap:8px;min-height:0;overflow:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
 .sp-reg{gap:10px}.sp-reg .set{background:var(--s3);border:0;min-height:60px;padding:10px 14px}.sp-reg .set .grow{min-width:0}.sp-reg .set :is(b,small){line-height:19px!important}.sp-reg .sec p{line-height:18px}.sp-reg .radio{background:var(--s4)}.sp-reg .radio[aria-checked=true]{background:var(--tonal)}
+.sp-reg2{margin:10px 0 -2px;font:700 18px/24px Bricolage}.sp-lieu{display:grid;gap:10px;justify-items:start}.sp-lieu p{margin:0}
 .sp-go{position:sticky;bottom:calc(24px + env(safe-area-inset-bottom));z-index:1;min-height:52px;box-shadow:0 0 0 1px var(--s2),0 30px 0 6px var(--s2)}
 :is(.sp,.sp-l,.sp-a,.sp-2,.sp-q,.sp-w,.sp-w1,.sp-rail) :focus-visible,.sp-c:focus-visible{outline:2px solid var(--accent2);outline-offset:-2px}
 @media(min-width:900px){.page.sp-on .sp{margin-top:14px}.sp-o1{max-width:560px}.sp-v{justify-content:flex-start;gap:12px}.sp-v button{flex:none;padding-inline:14px}.sp-x{max-width:760px;min-height:260px}.sp-xa{max-width:420px}.sp-x p{text-align:left}.sp-reg{max-width:640px}}
