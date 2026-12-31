@@ -20,7 +20,7 @@ const EQUIPES = `Paris SG=psg,paris sg,paris saint germain,paris st germain,pari
 Real Madrid=real madrid,r madrid|Barcelone=fc barcelona,fc barcelone,barca,barcelona,barcelone|Atlético Madrid=atletico madrid,atletico de madrid,atl madrid,atletico|Séville=sevilla,seville,fc seville,sevilla fc|Athletic Bilbao=athletic bilbao,athletic club,athletic|Real Sociedad=real sociedad,r sociedad|Betis=real betis,betis|Valence=valencia,valence,valencia cf|Villarreal=villarreal,villarreal cf
 Manchester United=manchester united,manchester utd,man utd,man united,man u|Manchester City=manchester city,man city|Liverpool=liverpool,liverpool fc|Arsenal=arsenal,arsenal fc|Chelsea=chelsea,chelsea fc|Tottenham=tottenham,tottenham hotspur,spurs|Newcastle=newcastle,newcastle united,newcastle utd|Aston Villa=aston villa|West Ham=west ham,west ham united|Nottingham Forest=nottingham forest,nottm forest,nottingham|Wolverhampton=wolverhampton,wolves,wolverhampton wanderers|Brighton=brighton,brighton hove albion,brighton and hove albion|Leicester=leicester,leicester city|Everton=everton,everton fc
 Bayern Munich=bayern munich,bayern munchen,fc bayern,bayern,fc bayern munchen|Dortmund=borussia dortmund,bvb,dortmund,bor dortmund|Leverkusen=bayer leverkusen,leverkusen,bayer 04 leverkusen|Leipzig=rb leipzig,leipzig|Mönchengladbach=borussia monchengladbach,monchengladbach,gladbach,bor monchengladbach|Francfort=eintracht frankfurt,eintracht francfort,francfort,frankfurt
-Juventus=juventus,juventus turin,juve|Inter Milan=inter,inter milan,internazionale,inter de milan|AC Milan=ac milan,milan ac,milan|Naples=napoli,naples,ssc napoli|AS Rome=as roma,roma,as rome,rome|Lazio=lazio,lazio rome,ss lazio|Atalanta=atalanta,atalanta bergame,atalanta bergamo|Benfica=benfica,benfica lisbonne,sl benfica|Porto=fc porto,porto|Sporting=sporting,sporting cp,sporting portugal,sporting lisbonne|Ajax=ajax,ajax amsterdam|PSV=psv,psv eindhoven|Bruges=club brugge,bruges,fc bruges,club bruges
+Juventus=juventus,juventus turin,juve|Inter Milan=inter,inter milan,internazionale,inter de milan|AC Milan=ac milan,milan ac,milan|Naples=napoli,naples,ssc napoli|AS Rome=as roma,roma,as rome,rome|Lazio=lazio,lazio rome,ss lazio|Atalanta=atalanta,atalanta bergame,atalanta bergamo|Benfica=benfica,benfica lisbonne,sl benfica|Porto=fc porto,porto|Sporting=sporting,sporting cp,sporting clube de portugal,sporting clube portugal,sporting portugal,sporting lisbonne|Ajax=ajax,ajax amsterdam|PSV=psv,psv eindhoven|Bruges=club brugge,bruges,fc bruges,club bruges
 France=france,francia,frankreich|Allemagne=allemagne,germany,alemania,deutschland,germania|Espagne=espagne,spain,espana,spanien,spagna|Angleterre=angleterre,england,inglaterra,inghilterra|Italie=italie,italy,italia,italien|Portugal=portugal|Belgique=belgique,belgium,belgica,belgien,belgio|Pays-Bas=pays bas,netherlands,holland,paises bajos,niederlande,olanda|Croatie=croatie,croatia,croacia|Suisse=suisse,switzerland,suiza,schweiz|Brésil=bresil,brazil,brasil|Argentine=argentine,argentina|Maroc=maroc,morocco,marruecos|Algérie=algerie,algeria,argelia|Sénégal=senegal|Côte d’Ivoire=cote d ivoire,ivory coast|Tunisie=tunisie,tunisia,tunez|États-Unis=etats unis,usa,united states,estados unidos|Écosse=ecosse,scotland,escocia|Irlande=irlande,ireland,irlanda|Pays de Galles=pays de galles,wales,gales|Afrique du Sud=afrique du sud,south africa,sudafrica|Nouvelle-Zélande=nouvelle zelande,new zealand,nueva zelanda|Australie=australie,australia|Turquie=turquie,turkey,turquia,turkiye|Pologne=pologne,poland,polonia
 Racing 92=racing 92|Stade français=stade francais,stade francais paris|La Rochelle=stade rochelais,la rochelle|Clermont=asm clermont,clermont,asm clermont auvergne|Toulon=rc toulon,rct,toulon`;
 const ALIAS = new Map(EQUIPES.split(/[|\n]/).flatMap(x => { const [nom, l] = x.split('='); return l.split(',').map(a => [a, nom]); }));
@@ -195,7 +195,7 @@ let V, A, h;
 /** `caches` : sports (« tennis ») et compétitions (« football|Ligue 2 ») que l'on ne veut pas voir. */
 const NEUF = () => ({cats: null, langue: 'FR', priorite: 'equilibre', spoil: true, accueil: true, suivis: {}, choix: {}, caches: []});
 let tab, vue, prefs, now, tour, fiche, regle, filtre, question, S, lecteur, etat, reprises, pret, qualite;
-let guide = {}, chaines, groupes, dispo, visibles, lues, noms, suivies; const extra = new Map();
+let guide = {}, chaines, groupes, dispo, visibles, lues, logos, noms, suivies; const extra = new Map();
 const app = {};
 function init(outils, a) {
   V = outils; A = a; h = V.h; const {ref, shallowRef, computed, watch} = V;
@@ -213,6 +213,7 @@ function init(outils, a) {
     return out;
   });
   groupes = computed(() => { const t = sec(); return prefs.value.cats ? regrouper(lectures.value.filter(l => l.a > t - 4 * JOUR && l.de < t + 3 * JOUR), prefs.value.choix) : []; });
+  logos = computed(() => { const m = new Map(), met = (k, u) => { const l = m.get(k); if (!l) m.set(k, [u]); else if (l.length < 4 && !l.includes(u)) l.push(u); }; for (const g of A.groups()) for (const i of g.all) if (i.img) { const k = fold(g.main.t); met(k + '|' + (CODES[String(i.l).toUpperCase()] ?? i.l), i.img); met(k, i.img); } return m; });
   dispo = computed(() => groupes.value.filter(g => g.fin > now.value || rejouable(g)));
   visibles = computed(() => dispo.value.filter(g => !cachee(g)));
   watch([A.ready, A.pid], () => { if (A.ready.value) void charge(); }, {immediate: true});
@@ -443,7 +444,13 @@ const LIGNES = {
   '': '<circle cx="179" cy="100" r="60"/><circle cx="179" cy="100" r="110"/>',
 };
 const terrain = sport => { const [a, b] = SOLS[sport] ?? SOLS['']; return h('svg', {class: 'sp-f', viewBox: '0 0 358 200', preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true', innerHTML: `<rect width="358" height="200" fill="${a}"/>${[0, 2, 4, 6].map(k => `<rect x="${k * 44.75}" width="44.75" height="200" fill="${b}"/>`).join('')}<g fill="none" stroke="#fff" stroke-opacity=".42" stroke-width="2.500">${LIGNES[sport] ?? LIGNES['']}</g>`}); };
-const logo = s => h(A.Poster, {src: s?.item.img || s?.g.main.img || '', title: s?.nom ?? '', logo: true, width: 185});
+/** Logos essayés dans l'ordre : la variante choisie, les autres qualités, puis la même chaîne ailleurs dans le catalogue. Sinon, son nom. */
+const logosDe = s => { if (!s) return []; const k = fold(s.nom); return [s.item.img, s.g.main.img, ...s.g.all.map(i => i.img), ...(logos.value.get(k + '|' + s.l) ?? []), ...(logos.value.get(k) ?? [])].filter(Boolean); };
+const Logo = {name: 'SportLogo', props: ['s'], setup(p) {
+  const perdu = V.ref(false), l = V.computed(() => [...new Set(logosDe(p.s))]); V.watch(() => l.value.join(' '), () => { perdu.value = false; });
+  return () => (l.value.length && !perdu.value ? h(A.Poster, {src: l.value[0], spare: l.value.slice(1), title: p.s.nom, logo: true, width: 185, onLost: () => { perdu.value = true; }}) : h('span', {class: 'poster sp-lg'}, [h('span', p.s?.nom ?? '')]));
+}};
+const logo = s => h(Logo, {s});
 const avance = (g, pos = now.value) => h('span', {class: 'bar'}, [h('i', {style: {width: Math.max(0, Math.min(100, (pos - g.debut) / (g.fin - g.debut) * 100)) + '%'}})]);
 const voir = g => { fiche.value = g.cle; };
 
@@ -453,7 +460,7 @@ function ligne(g, {infos = '', fin = null, barre = null} = {}) {
   return h('button', {type: 'button', key: g.cle, class: 'sp-m', 'aria-label': [g.titre, sous, s?.nom, typeof fin === 'string' ? fin : ''].filter(Boolean).join(', '), onClick: () => voir(g)}, [
     logo(s), h('span', {class: 'grow'}, [h('b', {class: 'clip'}, g.titre), h('small', [picto(g.sport), h('span', sous)])]), fin ? h('span', {class: typeof fin === 'string' ? 'sp-t1' : 'sp-t2'}, [fin]) : null, barre]);
 }
-const heureDe = g => ligne(g, {fin: heure(g.debut), infos: g.debut - now.value < 3600 ? `dans ${A.span(g.debut - now.value)}` : suivi(g) ? 'suivi' : ''});
+const heureDe = g => ligne(g, {fin: heure(g.debut), infos: g.debut - now.value < 3600 ? `dans ${A.span(g.debut - now.value)}` : suivi(g) && vue.value !== 'equipes' ? 'suivi' : ''});
 const enDirectDe = g => ligne(g, {infos: `depuis ${A.span(now.value - g.debut)}${rejouable(g) ? '' : ' · direct seulement'}`, barre: avance(g)});
 const fleche = t => h('span', {class: 'row'}, [h(A.Replay, {size: 17}), t]);
 function rejouer(g, date = false) {
@@ -461,8 +468,8 @@ function rejouer(g, date = false) {
   const s = tete(g), reste = s ? s.lecture.de + (s.item.arch ?? 0) * JOUR - sec() : JOUR;
   return ligne(g, {infos: reste < 12 * 3600 ? `encore ${reste < 3600 ? 'moins d’1 h' : Math.floor(reste / 3600) + ' h'} pour le voir` : date ? `${A.day(g.debut, true).toLowerCase()} ${heure(g.debut)}` : heure(g.debut), fin: fleche('Revoir')});
 }
-/** Sections titrées, sans jamais dépasser `max` lignes en tout. */
-const sections = (l, max) => { const out = []; let n = max; for (const [titre, liste, f] of l) { if (!liste.length || n <= 0) continue; const x = liste.slice(0, n); n -= x.length; out.push(h('section', {key: titre, class: 'sp-s'}, [h('h2', titre), h('div', {class: 'sp-g'}, x.map(g => f(g)))])); } return out; };
+/** Sections titrées, sans jamais dépasser `max` lignes en tout. `jours` : un intertitre par jour. */
+const sections = (l, max) => { const out = []; let n = max; for (const [titre, liste, f, jours] of l) { if (!liste.length || n <= 0) continue; const x = liste.slice(0, n); n -= x.length; out.push(h('section', {key: titre, class: 'sp-s'}, [h('h2', titre), ...(jours ? parJour(x).flatMap(([j, y]) => [h('h3', {key: j}, j), h('div', {class: 'sp-g', key: j + '+'}, y.map(g => f(g)))]) : [h('div', {class: 'sp-g'}, x.map(g => f(g)))])])); } return out; };
 const parJour = (l, f) => [...l.reduce((m, g) => { const k = jourLong(g.debut); m.has(k) ? m.get(k).push(g) : m.set(k, [g]); return m; }, new Map())].map(([k, x]) => [k, x, f]);
 
 /** Match mis en avant : les deux noms en grand sur le terrain de son sport. */
@@ -502,7 +509,9 @@ function resultats(m) {
 const trouve = (cle, sport, nom, n, on, clic) => h('div', {key: cle, class: 'sp-m sp-r1'}, [picto(sport, 21), h('span', {class: 'grow'}, [h('b', {class: 'one'}, nom), h('small', [sport ? maj(sport) + ' · ' : '', n ? `${pluriel(n, 'match')} dans le guide` : 'aucun match dans le guide'])]), bouton('sp-b', on ? 'Suivi' : 'Suivre', clic, {'aria-pressed': on, 'aria-label': `${on ? 'Ne plus suivre' : 'Suivre'} ${nom}`})]);
 function Page() {
   const mot = V.ref(''), cherche = V.ref(false), plus = V.ref(40), jour = V.ref(''), champ = V.ref(null);
-  V.onMounted(() => { now.value = sec(); void lireGuides(); }); V.watch([vue, mot, jour], () => { plus.value = 40; });
+  V.onMounted(() => { now.value = sec(); void lireGuides(); }); V.watch(vue, () => { jour.value = ''; }); V.watch([vue, mot, jour], () => { plus.value = 40; });
+  /** Puces des jours, communes à « À venir » et « Replay ». Rend le jour choisi et la rangée. */
+  const parDate = l => { const jours = [...new Set(l.map(g => A.day(g.debut, true)))], j = jours.includes(jour.value) ? jour.value : ''; return [j, jours.length > 1 ? h('div', {class: 'scroll sp-j', role: 'group', 'aria-label': 'Jour'}, ['', ...jours].map(x => bouton(['chip', {on: x === j}], x ? maj(x) : 'Tous', () => { jour.value = x; }, {key: x, 'aria-pressed': x === j}))) : null, j ? l.filter(g => A.day(g.debut, true) === j) : l]; };
   const chercher = () => { cherche.value = true; mot.value = ''; setTimeout(() => champ.value?.focus(), 60); }, fermer = () => { cherche.value = false; mot.value = ''; };
   const recherche = () => {
     const m = fold(mot.value), r = m.length > 1 ? resultats(m) : null, t = now.value, caches = r?.l.filter(cachee).length ?? 0, lot = r?.l.filter(g => !cachee(g)) ?? [];
@@ -523,14 +532,14 @@ function Page() {
     const t = now.value, tous = visibles.value, e = etat.value, direct = tous.filter(ouvert).map(g => [g, suivi(g) * 2 + rejouable(g)]).sort((a, b) => b[1] - a[1]).map(x => x[0]), avenir = tous.filter(g => g.debut > t), replay = tous.filter(g => g.fin <= t).reverse();
     const v = vue.value || (direct.length || !avenir.length ? 'direct' : 'avenir'), reste = aLire().length, n = p.caches.length, suivis = Object.entries(p.suivis); let corps = [], total = 0;
     if (v === 'direct') { total = direct.length; corps = [direct[0] ? vedette(direct[0]) : null, ...sections([['Aussi en direct', direct.slice(1), enDirectDe]], plus.value)]; }
-    if (v === 'avenir') {
-      const jours = [...new Set(avenir.map(g => A.day(g.debut, true)))], j = jours.includes(jour.value) ? jour.value : '', l = j ? avenir.filter(g => A.day(g.debut, true) === j) : avenir; total = l.length;
-      corps = [jours.length > 1 ? h('div', {class: 'scroll sp-j', role: 'group', 'aria-label': 'Jour'}, ['', ...jours].map(x => bouton(['chip', {on: x === j}], x ? maj(x) : 'Tous', () => { jour.value = x; }, {key: x, 'aria-pressed': x === j}))) : null, ...sections(parJour(l, heureDe), plus.value)];
+    if (v === 'avenir') { const [, puces, l] = parDate(avenir); total = l.length; corps = [puces, ...sections(parJour(l, heureDe), plus.value)]; }
+    if (v === 'replay') {
+      const [j, puces, l] = parDate(replay), r = j ? [] : tous.filter(g => g.debut <= t && reprise(g) && rejouable(g)).sort((a, b) => reprise(b).vu - reprise(a).vu), reste = l.filter(g => !r.includes(g)); total = r.length + reste.length;
+      corps = [puces, total && p.spoil ? h('p', {class: 'dim sp-n row'}, [icone('hide', 18), 'Scores masqués, titres du guide compris']) : null, ...sections([['Reprendre', r, rejouer], ...parJour(reste, g => rejouer(g))], plus.value)];
     }
-    if (v === 'replay') { const r = tous.filter(g => g.debut <= t && reprise(g) && rejouable(g)).sort((a, b) => reprise(b).vu - reprise(a).vu), l = replay.filter(g => !r.includes(g)); total = r.length + l.length; corps = [total && p.spoil ? h('p', {class: 'dim sp-n row'}, [icone('hide', 18), 'Scores masqués, titres du guide compris']) : null, ...sections([['Reprendre', r, rejouer], ...parJour(l, g => rejouer(g))], plus.value)]; }
     if (v === 'equipes') {
       const l = tous.filter(suivi); total = l.length;
-      corps = [h('div', {class: 'sp-2 sp-e1'}, [...suivis.map(([k, nom]) => bouton('chip', [nom, icone('x', 15)], () => suivre(k), {key: k, 'aria-label': `Ne plus suivre ${nom}`})), bouton('chip on', [icone('plus', 17), 'Ajouter'], chercher, {key: '+'})]), ...sections([['En direct', l.filter(ouvert), enDirectDe], ['Prochains matchs', l.filter(g => g.debut > t), g => ligne(g, {infos: A.day(g.debut, true).toLowerCase(), fin: heure(g.debut)})], ['À revoir', l.filter(g => g.fin <= t).reverse(), g => rejouer(g, true)]], plus.value)];
+      corps = [h('div', {class: 'sp-2 sp-e1'}, [...suivis.map(([k, nom]) => bouton('chip', [nom, icone('x', 15)], () => suivre(k), {key: k, 'aria-label': `Ne plus suivre ${nom}`})), bouton('chip on', [icone('plus', 17), 'Ajouter'], chercher, {key: '+'})]), ...sections([['En direct', l.filter(ouvert), enDirectDe], ['Prochains matchs', l.filter(g => g.debut > t), heureDe, true], ['À revoir', l.filter(g => g.fin <= t).reverse(), g => rejouer(g), true]], plus.value)];
     }
     const vide = {direct: 'Aucun match en direct pour le moment.', avenir: 'Aucun match annoncé dans le guide.', replay: 'Aucun match terminé n’est gardé en replay.', equipes: suivis.length ? 'Aucun match de vos équipes dans le guide.' : 'Ajoutez une équipe ou une compétition : ses matchs arrivent ici et passent en premier sur l’accueil.'}[v];
     return h('div', {class: 'sp'}, [
