@@ -1,0 +1,9 @@
+/* Accueil intelligent : quelques blocs, avec les couleurs et les composants de CSTV Web. */
+.bxx-raison{font-size:14px;line-height:20px;color:#ffffffd9;margin:0}
+.bxx-fiche{display:grid;gap:10px;justify-items:start;margin:10px 0}
+.bxx-raisons{list-style:none;margin:12px 0;padding:0;display:grid;gap:10px}
+.bxx-raisons li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;align-items:baseline;font-size:15px;line-height:21px}
+.bxx-raisons i{font-style:normal;font-weight:700}.bxx-raisons .bas{color:var(--dim)}
+.bxx-actes{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 12px}
+.bxx-actes .btn{min-height:44px}
+aside .logo.logo{white-space:nowrap;font-size:16px;gap:8px}aside .logo img{flex:none}
