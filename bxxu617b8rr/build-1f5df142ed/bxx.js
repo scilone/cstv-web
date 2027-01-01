@@ -417,7 +417,8 @@ function bilan({ traces, events = [], profile, info, year, now, suivi = null, hi
   const tz = profile.tz, all = unique(traces).filter(t => local(t.at, tz).y === year && t.at <= now), W = new Map(), work = k => { if (!W.has(k)) W.set(k, info(k) || {}); return W.get(k); };
   const nd = Math.round((Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 864e5), R = { profile, year, hidden, lost, seuils: S, items: all, work };
   R.M = events.length ? analyse({ events, catalog: new Proxy({}, { get: (_, k) => work(k) }), profile: { ...profile, trackedSince: suivi?.depuis }, year, asOf: now }) : null;
-  R.total = R.M?.total || 0; R.suivi = suivi; R.since = R.M ? Math.max(suivi?.depuis || 0, R.M.y0) : null;
+  R.total = R.M?.total || 0; R.suivi = suivi; R.compte = !!suivi && local(suivi.depuis, tz).y <= year; // comptage déjà actif pendant l'année racontée
+  R.since = R.M ? Math.max(suivi?.depuis || 0, R.M.y0) : null;
 
   R.days = new Array(nd).fill(0); R.months = new Array(12).fill(0); R.hours = new Array(24).fill(0);
   const eves = new Map();
@@ -472,12 +473,12 @@ function portrait(R) {
 function scenes(R) {
   if (!R.count && !R.total) return ['vide'];
   const L = ['fenetres'], keep = (id, ok, why) => ok ? L.push(id) : R.gaps.push({ id, why });
-  keep('temps', R.total >= S.measured, R.suivi?.on ? 'moins d’une heure mesurée pour l’instant' : 'CSTV garde l’endroit où la lecture s’est arrêtée, pas combien de temps vous avez regardé');
+  keep('temps', R.total >= S.measured, R.compte ? 'moins d’une heure mesurée dans l’année' : 'CSTV garde l’endroit où la lecture s’est arrêtée, pas combien de temps vous avez regardé');
   if (R.count >= S.months && R.months.filter(Boolean).length > 1) L.push('mois');
   if (R.films.length + R.episodes.length) L.push('oeuvres');
   keep('duo', R.duo, R.genreKnown < S.known ? 'trop de titres sans genre connu' : 'aucune association assez fréquente');
   keep('visage', R.face, R.castKnown < S.known ? 'trop de titres sans distribution connue sur cet appareil' : 'personne n’est revenu assez souvent');
-  keep('marathon', R.marathon, R.suivi?.on ? 'pas encore de séance de 3 h d’affilée' : 'il faut le début et la fin de chaque séance');
+  keep('marathon', R.marathon, R.compte ? 'aucune séance de 3 h d’affilée' : 'il faut le début et la fin de chaque séance');
   keep('heure', R.habit, 'pas assez de lectures pour conclure');
   if (R.gaps.length) L.push('blancs');
   if (R.portrait.scores) L.push('portrait'); else R.gaps.push({ id: 'portrait', why: 'pas assez de lectures pour conclure' });
@@ -530,7 +531,7 @@ const SCENES = {
   },
   temps(R) {
     const T = R.total, d = T / 864e5, x = Math.round(T / (90 * MIN));
-    return { bg: C.RED, fg: C.INK, t: 'wipe', cls: 'time', ms: 9000, say: `${dur(T)} mesurées`, html: `<div class="txt">${p(0, `Mesuré depuis le ${date(R.since, R.profile.tz)}${R.suivi?.trous ? ', avec des interruptions' : ''}`, 'lead')}<h2 class="in huge" style="--i:1">${cnt(Math.floor(T / H))}<small>${N}h${N}${String(Math.floor(T / MIN) % 60).padStart(2, '0')}</small></h2>${p(3, d >= 1 ? `Bout à bout, ça fait ${nf(d, 1)}${N}jours sans fermer l’œil.` : `L’équivalent de ${pl(x, 'film')} d’une heure et demie.`)}${p(5, 'Films et épisodes, pauses déduites. Le direct n’est pas compté.', 'note')}</div><div class="art bobine">${art.reel(C.INK, C.RED, C.CREAM)}</div>` };
+    return { bg: C.RED, fg: C.INK, t: 'wipe', cls: 'time', ms: 9000, say: `${dur(T)} mesurées`, html: `<div class="txt">${p(0, `Mesuré depuis le ${date(R.since, R.profile.tz)}`, 'lead')}<h2 class="in huge" style="--i:1">${cnt(Math.floor(T / H))}<small>${N}h${N}${String(Math.floor(T / MIN) % 60).padStart(2, '0')}</small></h2>${p(3, d >= 1 ? `Bout à bout, ça fait ${nf(d, 1)}${N}jours sans fermer l’œil.` : `L’équivalent de ${pl(x, 'film')} d’une heure et demie.`)}${p(5, 'Films et épisodes, pauses déduites. Le direct n’est pas compté.', 'note')}</div><div class="art bobine">${art.reel(C.INK, C.RED, C.CREAM)}</div>` };
   },
   mois(R) {
     const mx = Math.max(...R.months), n = R.months[R.bestMonth];
@@ -557,8 +558,8 @@ const SCENES = {
     return { bg: C.SUN, fg: C.INK, t: 'wipe', cls: 'hour', ms: 9000, say: `Entre ${x.h} h et ${x.to || 24} h`, html: `<div class="txt">${p(0, 'Si on vous cherche', 'lead')}${h(1, `entre ${x.h}${N}h et ${x.to || 24}${N}h`, 'xl')}${p(3, x.measured ? `${pc(x.share)} de votre temps mesuré tient dans ces deux heures.` : `${pc(x.share)} de vos lectures se sont arrêtées dans ces deux heures.`)}</div><div class="art">${art.dial({ hours: x.hours, habit: x })}</div>` };
   },
   blancs(R) {
-    const nm = { temps: 'Votre temps d’écran', duo: 'Votre duo de genres', visage: 'Le visage de l’année', marathon: 'Votre soirée marathon', portrait: 'Votre portrait', heure: 'Votre heure favorite' }, off = !R.suivi?.on;
-    return { bg: C.CREAM, fg: C.INK, t: 'up', cls: 'gaps', ms: 11000, say: 'Ce qu’on ne sait pas', html: `<div class="txt">${p(0, 'La page que d’autres auraient remplie', 'lead')}${h(1, 'Ce qu’on ne sait pas', 'xl')}${off ? `<div class="in nonav cta" style="--i:6"><button class="btn main" data-do="suivre">Compter mes séances</button></div>${p(7, 'Sur cet appareil seulement, à partir de maintenant.', 'note')}` : p(3, `Vos séances sont comptées depuis le ${date(R.suivi.depuis, R.profile.tz)}. La suite se remplira toute seule.`)}</div><ul class="art">${R.gaps.slice(0, 5).map((l, i) => `<li class="in" style="--i:${2 + i}"><b>${nm[l.id]}</b><span>${esc(cap(l.why))}.</span></li>`).join('')}</ul>` };
+    const nm = { temps: 'Votre temps d’écran', duo: 'Votre duo de genres', visage: 'Le visage de l’année', marathon: 'Votre soirée marathon', portrait: 'Votre portrait', heure: 'Votre heure favorite' };
+    return { bg: C.CREAM, fg: C.INK, t: 'up', cls: 'gaps', ms: 11000, say: 'Ce qu’on ne sait pas', html: `<div class="txt">${p(0, 'La page que d’autres auraient remplie', 'lead')}${h(1, 'Ce qu’on ne sait pas', 'xl')}${R.suivi ? p(3, R.compte ? `Vos séances ne sont comptées que depuis le ${date(R.suivi.depuis, R.profile.tz)}.` : `CSTV compte vos séances depuis le ${date(R.suivi.depuis, R.profile.tz)}. Votre Wrapped ${R.year + 1} saura répondre.`) : ''}</div><ul class="art">${R.gaps.slice(0, 5).map((l, i) => `<li class="in" style="--i:${2 + i}"><b>${nm[l.id]}</b><span>${esc(cap(l.why))}.</span></li>`).join('')}</ul>` };
   },
   portrait(R) {
     return { bg: C.LAV, fg: C.INK, t: 'iris', cls: 'port', ms: 11000, say: portraitName(R), html: `<div class="txt">${p(0, 'Au fond, cette année, vous étiez', 'lead')}${h(1, esc(portraitName(R)), 'xl')}${p(3, PORTRAITS[R.portrait.id][1])}<ul class="in ev" style="--i:5">${evidence(R).slice(0, 3).map(e => `<li><b>${e.label}</b><span>${esc(e.text)}</span></li>`).join('')}</ul></div><div class="art in2">${art.object(R.portrait.id)}</div>` };
@@ -582,7 +583,7 @@ function cardModel(R, o = {}) {
 Object.assign(CW, { SCENES, portraitName, evidence, cardModel, batiment, fmt: { nf, dur, clock, date, pc, pl, cap, name, MOIS, N } });
 }
 
-/* Wrapped greffé dans CSTV Web : stockage à part (« cstv-bxx-web »), suivi facultatif des séances, page, ligne de Mon espace, carte d'accueil, récit plein écran.
+/* Wrapped greffé dans CSTV Web : stockage à part (« cstv-bxx-web »), comptage des séances toute l'année, et, en janvier seulement : popin d'accueil (une fois par an), ligne de Mon espace, page et récit plein écran.
    L'app n'est que lue. Rien n'est écrit dans « cstv-alpha », rien n'est envoyé. */
 {
 const { SCENES, C, esc, MIN } = CW, BASE = 'cstv-bxxu617b8rr-web', PAGE = 'wrapped', TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris', A = {};
@@ -591,23 +592,24 @@ let api, tic, prets = false; const dit = t => api.toast(t);
 /* ---------- Stockage ---------- */
 let ouverte; const base = () => ouverte ||= new Promise((ok, no) => { const o = indexedDB.open(BASE, 2); /* un autre essai a pu laisser une version 1 de cette base à la même adresse */ o.onupgradeneeded = () => { const d = o.result, a = d.objectStoreNames; if (!a.contains('reglages')) d.createObjectStore('reglages'); if (!a.contains('seances')) d.createObjectStore('seances', { keyPath: 'id' }).createIndex('p', 'p'); }; o.onblocked = () => { ouverte = null; no(new Error('base occupée')); }; o.onsuccess = () => { o.result.onversionchange = () => { o.result.close(); ouverte = null; }; ok(o.result); }; o.onerror = () => { ouverte = null; no(o.error); }; });
 const tx = async (magasin, mode, f) => { const d = await base(); return new Promise((ok, no) => { const t = d.transaction(magasin, mode), r = f(t.objectStore(magasin)); t.oncomplete = () => ok(r?.result); t.onabort = t.onerror = () => no(t.error); }); };
-/** Sans réglage, la base n'est même pas créée. */
 const existe = async () => { try { return (await indexedDB.databases()).some(d => d.name === BASE); } catch { return true; } };
-const REG = {}, vide = () => ({ on: false, accueil: false, depuis: 0, trous: false }), reg = (p = api.pid.value) => REG[p] || vide();
-async function regler(x, p = api.pid.value) { REG[p] = { ...reg(p), ...x }; tic.value++; try { await tx('reglages', 'readwrite', s => s.put(REG[p], p)); } catch { dit('Stockage plein : ce réglage ne sera pas gardé.'); } }
+const REG = {}, vide = () => ({ depuis: 0, vu: 0 }), reg = (p = api.pid.value) => REG[p] || vide();
+async function regler(x, p = api.pid.value) { REG[p] = { ...reg(p), ...x }; tic.value++; try { await tx('reglages', 'readwrite', s => s.put(REG[p], p)); } catch { /* navigation privée : gardé en mémoire */ } }
 const seances = p => tx('seances', 'readonly', s => s.index('p').getAll(p)).catch(() => []);
-async function effacer(garde) { // garde(pid) vrai : on conserve
-  couper(false); for (const p of Object.keys(REG)) if (!garde(p)) delete REG[p];
-  if (await existe()) try { await tx('reglages', 'readwrite', s => { s.openKeyCursor().onsuccess = e => { const c = e.target.result; if (c) { if (!garde(c.key)) s.delete(c.key); c.continue(); } }; }); await tx('seances', 'readwrite', s => { s.openCursor().onsuccess = e => { const c = e.target.result; if (c) { if (!garde(c.value.p)) c.delete(); c.continue(); } }; }); } catch { /* base indisponible : rien à effacer */ }
+async function effacer(garde, reglages = true) { // garde(pid) vrai : on conserve
+  couper(false); if (reglages) for (const p of Object.keys(REG)) if (!garde(p)) delete REG[p];
+  if (await existe()) try { if (reglages) await tx('reglages', 'readwrite', s => { s.openKeyCursor().onsuccess = e => { const c = e.target.result; if (c) { if (!garde(c.key)) s.delete(c.key); c.continue(); } }; }); await tx('seances', 'readwrite', s => { s.openCursor().onsuccess = e => { const c = e.target.result; if (c) { if (!garde(c.value.p)) c.delete(); c.continue(); } }; }); } catch { /* base indisponible : rien à effacer */ }
   if (tic) tic.value++;
 }
 async function charger() {
   try { if (await existe()) await tx('reglages', 'readonly', s => { s.openCursor().onsuccess = e => { const c = e.target.result; if (c) { REG[c.key] = c.value; c.continue(); } }; });
     if (Object.keys(REG).length) { const min = new Date(new Date().getFullYear() - 1, 0, 1).getTime(); await tx('seances', 'readwrite', s => { s.openCursor().onsuccess = e => { const c = e.target.result; if (c) { if (c.value.fin < min) c.delete(); c.continue(); } }; }); } } catch { /* navigation privée : réglages en mémoire */ }
-  prets = true; tic.value++; suivre();
+  prets = true; TYPES.forEach(t => document.addEventListener(t, surVideo, true)); debuter(); tic.value++;
 }
 
-/* ---------- Suivi des séances : écoute la vidéo de l'app, seulement si la personne l'a demandé ---------- */
+/* ---------- Comptage des séances : toujours actif, sur cet appareil ---------- */
+/** Retient depuis quand ce profil est compté : avant cette date, aucun temps n'est connu. */
+function debuter() { if (prets && api.total.value > 0 && !api.demo.value && !reg().depuis) regler({ depuis: Date.now() }); }
 let S = null, dernier = 0;
 const piste = () => { const L = api.lecteur.value, t = L?.tracks[L.at]; return !L || !t || t.k === 'live' || L.shift || api.demo.value ? null : { w: L.g.key, i: L.item.id, k: L.g.k, e: t.ep ? String(t.ep.id) : null }; };
 const garder = () => S && tx('seances', 'readwrite', (r => s => s.put(r))({ ...S.r, ev: S.r.ev.slice() })).catch(() => {});
@@ -615,7 +617,7 @@ function noter(k, pos, to) { if (!S) return; const t = Date.now(), e = [k, t, Ma
 function couper(ecrire = true) { if (S && ecrire) noter('stop', S.pos); S = null; }
 function surVideo(e) {
   const v = e.target; if (v.tagName !== 'VIDEO' || !v.closest('.player')) return;
-  const x = reg().on ? piste() : null; if (!x) return couper();
+  const x = piste(); if (!x) return couper();
   const p = api.pid.value, cle = [p, x.w, x.e].join('|'); if (S && S.cle !== cle) couper();
   const pos = v.currentTime || 0;
   if (e.type === 'playing') { if (!S) S = { cle, v, pos, joue: false, r: { id: crypto.randomUUID?.() || String(Math.random()).slice(2) + Date.now(), p, ...x, d: 0, fin: Date.now(), ev: [] } }; S.v = v; S.pos = pos; if (!S.joue) { S.joue = true; noter('play', pos); } return; }
@@ -625,14 +627,12 @@ function surVideo(e) {
   else if (e.type === 'pause' || e.type === 'waiting') { if (S.joue) { S.joue = false; noter('pause', S.pos); } }
   else { S.joue = false; couper(); } // ended, emptied
 }
-const TYPES = ['playing', 'timeupdate', 'seeking', 'pause', 'waiting', 'ended', 'emptied']; let ecoute = false;
-/** Sans réglage, aucun écouteur n'est posé : le lecteur reste exactement celui de la production. */
-function suivre() { const on = Object.values(REG).some(r => r.on); if (on === ecoute) return; ecoute = on; TYPES.forEach(t => document[on ? 'addEventListener' : 'removeEventListener'](t, surVideo, true)); if (!on) couper(); }
+const TYPES = ['playing', 'timeupdate', 'seeking', 'pause', 'waiting', 'ended', 'emptied'];
 addEventListener('pagehide', () => { if (S?.joue) noter('beat', S.pos); });
-async function compter(on) { const r = reg(); if (!on) couper(); await regler(on ? { on, depuis: r.depuis || Date.now(), trous: r.trous || !!r.depuis } : { on }); suivre(); }
 
 /* ---------- Lecture des données de l'app ---------- */
-const annees = () => { const d = new Date(); return d.getMonth() ? d.getFullYear() : d.getFullYear() - 1; }; // en janvier, on raconte l'année qui vient de finir
+/** Wrapped n'existe qu'en janvier, et raconte l'année qui vient de finir. */
+const janvier = () => new Date().getMonth() === 0, annees = () => new Date().getFullYear() - 1;
 function traces() {
   const L = [], vu = (g, ep) => ep != null ? api.vu('ep:' + ep) : api.vu(g.key, g); let caches = 0, perdus = 0; const an = annees(), dans = t => new Date(t).getFullYear() === an;
   const poser = (key, ep, at) => { const g = key && api.groupe(key); if (!g) { if (dans(at)) perdus++; return; } L.push({ g: g.key, ep: ep == null ? null : String(ep), at, seen: vu(g, ep) }); };
@@ -693,7 +693,7 @@ function battre(t) { if (!ouvert()) return; const dt = Math.min(100, t - last); 
 const connu = () => new Promise(ok => { const t0 = Date.now(), f = () => !api.pid.value || api.profils.value.some(p => p.id === api.pid.value) || Date.now() - t0 > 3000 ? ok() : setTimeout(f, 60); f(); });
 async function ouvrir() { const moi = ++jeton; await connu(); const r = await bilan(); if (moi !== jeton || !surRecit()) return; R = r; carte.name = carte.title = false; if (!hote.isConnected) document.body.append(hote); if (story.hidden) { avant = document.activeElement; document.documentElement.style.overflow = 'hidden'; } story.hidden = false; $('#w').classList.toggle('still', still()); playing = !still(); cur?.remove(); cur = null; show(0, 1, true); cancelAnimationFrame(raf); last = performance.now(); raf = requestAnimationFrame(battre); }
 function fermer() { jeton++; if (story.hidden) return; lacher(); if (sheet.open) sheet.close(); story.hidden = true; cur?.remove(); cur = null; document.documentElement.style.overflow = ''; held = false; if (avant?.isConnected) avant.focus({ preventScroll: true }); }
-const surRecit = () => prets && api.total.value > 0 && api.route.value[0] === PAGE && api.route.value[1] === 'recit';
+const surRecit = () => prets && janvier() && api.total.value > 0 && api.route.value[0] === PAGE && api.route.value[1] === 'recit';
 const quitter = () => { if (venuDeLaPage && history.length > 1) api.reculer(); else { history.replaceState(history.state, '', api.lien(PAGE)); dispatchEvent(new HashChangeEvent('hashchange')); } };
 
 const feuille = html => { if (!hote.isConnected) document.body.append(hote); sheet.innerHTML = `<div class="in-s">${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }, tete = t => `<div class="sh"><h2 id="sheet-t">${t}</h2><button class="ic" data-do="close" aria-label="Fermer">✕</button></div>`;
@@ -705,8 +705,8 @@ function calculs(B) {
   feuille(`${tete('Comment c’est calculé ?')}<div class="calc" tabindex="0"><p>Tout vient de cet appareil, pour ce profil seulement. Rien n’est envoyé.</p>
   <h3>Ce que CSTV gardait déjà</h3><p>Pour chaque film ou épisode : la dernière position, la date du dernier passage et la règle « vu ». Un titre revu n’a qu’une date, la plus récente. D’où les « au moins ».</p>
   <dl class="rows">${ligne(`Films et épisodes passés en ${B.year}`, nf(B.count))}${ligne('Vus selon CSTV', nf(B.films.length + B.episodes.length))}${B.hidden ? ligne('Écartés, masqués de « Continuer à regarder »', nf(B.hidden)) : ''}${B.lost ? ligne('Absents du catalogue affiché', nf(B.lost)) : ''}</dl>
-  <h3>Ce que vos séances ajoutent</h3>${B.suivi ? `<dl class="rows">${ligne('Séances comptées', nf(B.seances))}${ligne('Temps mesuré', dur(B.total))}${M?.audit.duplicates ? ligne('Doublons ignorés', nf(M.audit.duplicates)) : ''}${M?.audit.overlap >= MIN ? ligne('Deux écrans en même temps, compté une fois', dur(M.audit.overlap)) : ''}</dl>` : '<p>Vos séances ne sont pas comptées. Aucun temps d’écran n’est donc affiché : additionner des positions donnerait un chiffre faux.</p>'}${ex}
-  <h3>Les règles</h3><dl class="rules"><dt>Vu</dt><dd>La règle de CSTV : position à 90${CW.fmt.N}% ou plus, ou titre marqué comme vu.</dd><dt>Temps mesuré</dt><dd>Entre lecture et pause, sauts déduits, sans le direct. Après 15 minutes de silence du lecteur, on s’arrête au dernier signe de vie. VLC n’est pas mesuré.</dd><dt>Soirée et duo de genres</dt><dd>Une soirée court jusqu’à 5 h du matin. Un duo compte dès 3 soirées, s’il revient 1,3 fois plus que le hasard.</dd><dt>Visage</dt><dd>L’acteur ou l’actrice présent dans le plus de titres, sur 3 soirées au moins. Il faut une distribution connue pour 60${CW.fmt.N}% des titres.</dd><dt>Marathon</dt><dd>3 h de lecture mesurée et 2 titres ou épisodes, sans pause de plus de 30 minutes.</dd><dt>Portrait</dt><dd>${B.portrait?.scores ? `Cinq scores de 0 à 100, le plus haut l’emporte. ${CW.evidence(B).map(e => `${e.label} ${Math.round(e.v * 100)}`).join(', ')}.` : 'Il faut 15 lectures sur 10 jours au moins.'}</dd></dl></div>`);
+  <h3>Ce que vos séances ajoutent</h3>${B.seances ? `<dl class="rows">${ligne('Séances comptées', nf(B.seances))}${ligne('Temps mesuré', dur(B.total))}${M?.audit.duplicates ? ligne('Doublons ignorés', nf(M.audit.duplicates)) : ''}${M?.audit.overlap >= MIN ? ligne('Deux écrans en même temps, compté une fois', dur(M.audit.overlap)) : ''}</dl>` : `<p>${B.suivi ? `Vos séances sont comptées sur cet appareil depuis le ${date(B.suivi.depuis, tz)}. Aucune n’a encore eu lieu en ${B.year}.` : ''} Sans séance comptée, aucun temps d’écran n’est affiché : additionner des positions donnerait un chiffre faux.</p>`}${ex}
+  <h3>Les règles</h3><dl class="rules"><dt>Vu</dt><dd>La règle de CSTV : position à 90${CW.fmt.N}% ou plus, ou titre marqué comme vu.</dd><dt>Temps mesuré</dt><dd>Entre lecture et pause, sauts déduits, sans le direct. Après 15 minutes de silence du lecteur, on s’arrête au dernier signe de vie. VLC n’est pas mesuré. Les séances restent sur cet appareil.</dd><dt>Soirée et duo de genres</dt><dd>Une soirée court jusqu’à 5 h du matin. Un duo compte dès 3 soirées, s’il revient 1,3 fois plus que le hasard.</dd><dt>Visage</dt><dd>L’acteur ou l’actrice présent dans le plus de titres, sur 3 soirées au moins. Il faut une distribution connue pour 60${CW.fmt.N}% des titres.</dd><dt>Marathon</dt><dd>3 h de lecture mesurée et 2 titres ou épisodes, sans pause de plus de 30 minutes.</dd><dt>Portrait</dt><dd>${B.portrait?.scores ? `Cinq scores de 0 à 100, le plus haut l’emporte. ${CW.evidence(B).map(e => `${e.label} ${Math.round(e.v * 100)}`).join(', ')}.` : 'Il faut 15 lectures sur 10 jours au moins.'}</dd></dl></div>`);
 }
 
 function lacher() { jeton++; if (url) URL.revokeObjectURL(url); url = null; png = null; if (full.open) full.close(); full.innerHTML = ''; }
@@ -719,7 +719,7 @@ async function enregistrer() { if (!CW.canExport(R)) return; if (!png) return st
 async function pleinEcran() { if (!CW.canExport(R) || !png) return; const moi = jeton, b = await png, src = await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(b); }); if (moi !== jeton) return; full.innerHTML = `<img alt="Carte Wrapped" src="${src}"><div class="fb"><p>Appui long ou clic droit pour enregistrer l’image.</p><button class="btn" data-do="close">Fermer</button></div>`; full.showModal(); $('button', full).focus(); }
 
 const FAIRE = { prev: () => aller(-1), next: () => aller(1), again: () => { playing = !still(); show(0, 1, true); }, end: () => show(ids().length - 1, 1, true), pause: () => jouer(!playing), home: quitter, calc: () => calculs(R), close: e => e.closest('dialog').close(), save: enregistrer, full: pleinEcran,
-  profils: () => { if (api.profils.value.length > 1) { settle(); api.choix.value = true; } }, suivre: async () => { await compter(true); dit('Vos prochaines séances seront comptées sur cet appareil.'); if (R) { R.suivi = reg(); show(idx, 1, true); } } };
+  profils: () => { if (api.profils.value.length > 1) { settle(); api.choix.value = true; } } };
 racine.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) { if (e.target === sheet) sheet.close(); if (e.target === full) full.close(); return; } if (b.dataset.theme) { carte.theme = b.dataset.theme; return void peindre(); } if (b.dataset.opt) { carte[b.dataset.opt] = !carte[b.dataset.opt]; return void peindre(); } if (b.getAttribute('aria-disabled') !== 'true') FAIRE[b.dataset.do]?.(b); });
 sheet.addEventListener('close', () => { if (ouvert() && !actif()?.closest('#story')) stage.focus({ preventScroll: true }); });
 
@@ -743,35 +743,52 @@ let rz, port = innerHeight > innerWidth; addEventListener('resize', () => { clea
 
 /* ---------- Écrans de l'app ---------- */
 function ecrans() {
-  const { h, ref, watch, monte, demonte, lien, icone, Interrupteur, chevron, retour, Feuille } = api;
+  const { h, ref, watch, monte, demonte, lien, icone, chevron, retour, Feuille } = api;
   const Immeuble = icone('building-2', [['path', { d: 'M5 21V4h14v17M3 21h18M9 8h1M14 8h1M9 12h1M14 12h1M11 21v-4h2v4', key: 'bxx' }]]);
   const nom = () => `Wrapped ${annees()}`, ligne = (titre, sous, x) => h('a', { class: 'set', href: lien(PAGE), ...x }, [h(Immeuble), h('span', { class: 'grow' }, [h('b', titre), h('small', sous)]), h(chevron, { size: 24 })]);
-  A.Ligne = { setup: () => () => ligne(nom(), 'Votre année en films et en séries.') };
-  A.Porte = { setup: () => () => { tic.value; return reg().accueil ? h('section', { class: 'bxx-porte' }, ligne(nom(), 'Votre année de films et de séries est prête.')) : null; } };
+  A.Ligne = { setup: () => () => janvier() ? ligne(nom(), 'Votre année en films et en séries.') : null };
+  /** Popin d'accueil : en janvier, une seule fois par an et par profil, et seulement s'il y a quelque chose à raconter. */
+  A.Popin = {
+    setup() {
+      const vue = ref(null); let vivant = true, minuteur;
+      const libre = () => api.route.value[0] !== PAGE && !api.lecteur.value && !document.hidden && !document.querySelector('dialog[open]');
+      const noter = p => { if (reg(p).vu !== annees()) return regler({ vu: annees() }, p); };
+      const essayer = async () => {
+        clearTimeout(minuteur); if (!vivant || vue.value) return; const p = api.pid.value, plus = () => { minuteur = setTimeout(essayer, 1200); };
+        if (!janvier() || (prets && reg(p).vu === annees())) return; if (!prets || !api.total.value || !libre()) return plus();
+        const b = await bilan(); if (!vivant || p !== api.pid.value || reg(p).vu === annees()) return; if (!libre()) return plus(); if (!b.count && !b.total) return;
+        vue.value = Object.freeze({ b, p }); minuteur = setTimeout(() => noter(p), 3000); // un simple aller-retour de connexion ne doit pas la faire manquer
+      };
+      const fermer = () => { const p = vue.value?.p; clearTimeout(minuteur); vue.value = null; if (p != null) return noter(p); };
+      monte(() => { minuteur = setTimeout(essayer, 900); }); demonte(() => { vivant = false; clearTimeout(minuteur); });
+      watch([api.pid, tic], ([p], [q]) => { if (p !== q) { vue.value = null; clearTimeout(minuteur); minuteur = setTimeout(essayer, 900); } });
+      return () => vue.value ? h(Feuille, { title: `Votre année ${annees()} est prête`, center: true, onClose: fermer }, { default: () => h('div', { class: 'bxx-pop' }, [h('div', { class: 'bxx-imm', 'aria-hidden': 'true', innerHTML: CW.batiment(vue.value.b, 27) }), h('p', 'Films, séries, habitudes : feuilletez votre Wrapped. Il reste dans Mon espace tout le mois de janvier.')]), actions: () => [h('button', { class: 'btn', onClick: fermer }, 'Plus tard'), h('button', { class: 'btn main', onClick: () => { fermer(); location.hash = lien(PAGE, 'recit'); } }, 'Voir mon année')] }) : null;
+    },
+  };
   A.Page = {
     setup() {
+      if (!janvier()) { history.replaceState(history.state, '', lien('home')); dispatchEvent(new HashChangeEvent('hashchange')); return () => h('main', { class: 'page sheet' }); }
+      if (reg().vu !== annees()) regler({ vu: annees() }); // déjà trouvée : plus besoin de la popin
       const B = ref(null), sur = ref(false); let vivant = true; const lire = async () => { const b = await bilan(); if (vivant) B.value = Object.freeze({ b }); };
       monte(lire); demonte(() => { vivant = false; }); watch([api.pid, tic, () => api.route.value[1], api.profils], lire);
-      return () => { tic.value; const b = B.value?.b, r = reg(), dur = CW.fmt.dur, vide = b && !b.count && !b.total;
+      return () => { tic.value; const b = B.value?.b, dur = CW.fmt.dur, vide = b && !b.count && !b.total;
         return h('main', { class: 'page sheet bxx' }, [
           h('div', { class: 'bartitle flat' }, [h('button', { class: 'icon', 'aria-label': 'Retour', onClick: api.reculer }, h(retour)), h('h1', nom())]),
           h('section', { class: 'bxx-une' }, [h('div', { class: 'bxx-imm', innerHTML: b ? CW.batiment(b, 27) : '' }), h('div', { class: 'bxx-mot' }, [h('p', b ? (api.moi.value?.name || 'Cet appareil') : 'Lecture de votre historique…'), h('h2', vide ? 'Tout est encore éteint' : 'Votre année de cinéma est prête'), h('a', { class: 'btn main', href: lien(PAGE, 'recit'), onClick: () => { venuDeLaPage = true; } }, vide ? 'Ouvrir quand même' : 'Voir mon année')])]),
           h('div', { class: 'group' }, [
-            h(Interrupteur, { title: 'Compter mes séances', help: 'Ajoute le temps d’écran et les marathons, à partir d’aujourd’hui. Gardé sur cet appareil, jamais envoyé au compte.', modelValue: r.on, 'onUpdate:modelValue': compter }),
-            h(Interrupteur, { title: 'Afficher sur l’accueil', modelValue: r.accueil, 'onUpdate:modelValue': v => regler({ accueil: v }) }),
             h('button', { class: 'set', disabled: !b, onClick: () => calculs(b) }, [h('span', { class: 'grow' }, h('b', 'Comment c’est calculé ?')), h(chevron, { size: 24 })]),
-            r.depuis ? h('button', { class: 'set red', onClick: () => { sur.value = true; } }, h('span', { class: 'grow' }, [h('b', 'Effacer mes séances'), h('small', b ? `${CW.fmt.pl(b.seances, 'séance')}, ${dur(b.total)} mesurées en ${b.year}` : '')])) : null]),
+            b?.seances ? h('button', { class: 'set red', onClick: () => { sur.value = true; } }, h('span', { class: 'grow' }, [h('b', 'Effacer mes séances'), h('small', b ? `${CW.fmt.pl(b.seances, 'séance')}, ${dur(b.total)} mesurées en ${b.year}` : '')])) : null]),
           h('p', { class: 'dim small' }, 'Essai BXXU617B8RR. Cette page lit l’historique du profil sans le modifier.'),
-          sur.value ? h(Feuille, { title: 'Effacer mes séances ?', center: true, onClose: () => { sur.value = false; } }, { default: () => 'Le temps mesuré de ce profil disparaît de cet appareil et le suivi s’arrête. Votre historique CSTV ne change pas.', actions: () => [h('button', { class: 'btn', onClick: () => { sur.value = false; } }, 'Annuler'), h('button', { class: 'btn danger', onClick: async () => { sur.value = false; const p = api.pid.value; await effacer(x => x !== p); suivre(); dit('Séances effacées.'); } }, 'Effacer')] }) : null]); };
+          sur.value ? h(Feuille, { title: 'Effacer mes séances ?', center: true, onClose: () => { sur.value = false; } }, { default: () => 'Le temps mesuré de ce profil disparaît de cet appareil. Le comptage repart de zéro. Votre historique CSTV ne change pas.', actions: () => [h('button', { class: 'btn', onClick: () => { sur.value = false; } }, 'Annuler'), h('button', { class: 'btn danger', onClick: async () => { sur.value = false; const p = api.pid.value; await effacer(x => x !== p, false); await regler({ depuis: Date.now() }, p); dit('Séances effacées.'); } }, 'Effacer')] }) : null]); };
     },
   };
   watch([api.route, api.pid, api.total, () => tic.value > 0 && prets], ([, p], [, q]) => { if (!surRecit()) { fermer(); if (api.route.value[0] !== PAGE) venuDeLaPage = false; } else if (!ouvert() || p !== q) ouvrir(); });
-  watch(api.lecteur, l => { if (!l) couper(); });
+  watch(api.lecteur, l => { if (!l) couper(); }); watch([api.pid, api.total], debuter);
 }
 globalThis.BXX = Object.assign(A, {
   page: PAGE, brancher(x) { api = x; tic = x.ref(0); ecrans(); }, charger,
   /** Réinitialisation complète de l'app : tout part. Déconnexion du compte : les profils du compte partent, l'appareil reste. */
   effacerTout: () => effacer(() => false), effacerCompte: () => effacer(p => p === ''),
-  essai: { get etat() { return { ouvert: ouvert(), idx, scene: R && ids()[idx], scenes: R?.scenes, playing, elapsed }; }, get bilan() { return dernierBilan; }, racine, ecoute: () => ecoute, seances },
+  essai: { get etat() { return { ouvert: ouvert(), idx, scene: R && ids()[idx], scenes: R?.scenes, playing, elapsed }; }, get bilan() { return dernierBilan; }, racine, seances },
 });
 }

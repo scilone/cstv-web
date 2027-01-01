@@ -7,6 +7,5 @@
 .bxx-mot .btn{min-height:48px;padding-inline:24px}
 .bxx>.small{margin-top:14px;line-height:20px}
 .bxx .set svg:first-child{flex:none}
-.bxx-porte .set{background:linear-gradient(90deg,#2b1a6b,#1a1140);min-height:64px}
-.bxx-porte .set svg:first-child{flex:none;color:#ffb92e}
+.bxx-pop{display:grid;gap:14px}.bxx-pop .bxx-imm{position:relative;inset:auto;height:150px;overflow:hidden;border-radius:12px;padding:14px 10px 0;background:linear-gradient(#2b1a6b,#1a1140)}
 #bxx-recit{position:relative;z-index:50}
