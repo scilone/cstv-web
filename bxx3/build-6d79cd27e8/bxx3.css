@@ -1,0 +1,11 @@
+/* Accueil intelligent : trois formes de rangées en plus de celles de CSTV Web. */
+.bxx-grand{position:relative;flex:none;width:min(78vw,320px);border-radius:12px;overflow:hidden;background:var(--s3)}
+.bxx-grand .poster{aspect-ratio:16/9;border-radius:0}.bxx-grand .poster b{display:none}.bxx-grand img{object-position:50% 25%}
+.bxx-grand:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 45%,#000000d9)}
+.bxx-grand>b{position:absolute;z-index:1;inset:auto 14px 12px;font-size:16px;line-height:22px}
+.bxx-mosaique{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:8px 0}
+.bxx-chaines{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:10px;padding:8px 0}
+.bxx-mosaique>*,.bxx-chaines>*{width:auto;min-width:0}
+@media (min-width:700px){.bxx-mosaique{grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}}
+@media (min-width:1000px){.rails.alone[class*=bxx-]{padding-top:calc(var(--top) + 76px)}.bxx-grand{width:380px}}
+aside .logo.logo{white-space:nowrap;font-size:16px;gap:8px}aside .logo img{flex:none}
